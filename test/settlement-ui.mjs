@@ -152,6 +152,8 @@ try {
 
   await call('Page.enable');
   await call('Runtime.enable');
+  // Navigate after CDP attaches: Chrome may leave a newly-created target pending.
+  await call('Page.navigate', { url: origin });
   await viewport(1440, 960);
   await until("document.readyState==='complete' && typeof render==='function' && typeof S!=='undefined'");
   await run('botCatalogReady');

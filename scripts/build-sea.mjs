@@ -2,10 +2,11 @@
 // 用法：npm run build  →  dist/katanpro-<platform>-<arch>
 // 产物自带 Node 运行时与内嵌前端资源，拷贝到目标机器 chmod +x 即可运行。
 import { build } from 'esbuild';
-import { chmodSync, cpSync, mkdirSync, readdirSync, rmSync, statSync, writeFileSync } from 'fs';
+import { chmodSync, cpSync, mkdirSync, rmSync, writeFileSync } from 'fs';
 import { spawnSync } from 'child_process';
-import { dirname, join, relative, resolve, sep } from 'path';
+import { dirname, join, resolve } from 'path';
 import { fileURLToPath } from 'url';
+import { listClientAssets } from './release.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const dist = join(root, 'dist');
@@ -19,19 +20,8 @@ function run(cmd, args, opts = {}) {
   if (r.status !== 0) throw new Error(`命令失败: ${cmd} ${args.join(' ')}`);
 }
 
-function walk(dir, base = dir) {
-  const out = [];
-  for (const name of readdirSync(dir)) {
-    const p = join(dir, name);
-    if (statSync(p).isDirectory()) out.push(...walk(p, base));
-    else out.push(relative(base, p).split(sep).join('/'));
-  }
-  return out.sort();
-}
-
-if (!statSync(join(client, 'index.html'), { throwIfNoEntry: false })?.isFile()) {
-  throw new Error('缺少前端构建产物，请先运行 npm run build:client');
-}
+// Apply the same runtime asset boundary to both release formats.
+const files = listClientAssets(client);
 console.log('1/4 打包服务端（esbuild bundle → CJS）');
 rmSync(work, { recursive: true, force: true });
 mkdirSync(work, { recursive: true });
@@ -51,7 +41,6 @@ await build({
 });
 
 console.log('2/4 生成 SEA 配置（内嵌 dist/client 编译产物）');
-const files = walk(client);
 const assets = {};
 for (const f of files) assets['public/' + f] = resolve(client, f);
 writeFileSync(join(work, 'asset-manifest.json'), JSON.stringify({ files }));

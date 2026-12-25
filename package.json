@@ -10,14 +10,16 @@
   },
   "scripts": {
     "start": "node server.js",
-    "build": "node scripts/build-sea.mjs",
-    "test": "node --test test/*.test.js",
-    "test:ui": "node test/ui-smoke.mjs && node test/settlement-ui.mjs",
-    "test:settlement-ui": "node test/settlement-ui.mjs",
-    "test:timer-ui": "node test/action-timer-ui.mjs",
+    "build": "npm run typecheck && npm run build:client && node scripts/build-sea.mjs",
+    "test": "npm run build:client && node --test test/*.test.js",
+    "test:ui": "npm run build:client && node test/ui-smoke.mjs && node test/settlement-ui.mjs",
+    "test:settlement-ui": "npm run build:client && node test/settlement-ui.mjs",
+    "test:timer-ui": "npm run build:client && node test/action-timer-ui.mjs",
     "build:client": "vite build",
     "typecheck": "vue-tsc --noEmit",
-    "dev:client": "vite"
+    "dev:client": "vite",
+    "build:sea": "node scripts/build-sea.mjs",
+    "release": "npm run typecheck && npm run build:client && node scripts/release.mjs"
   },
   "dependencies": {
     "ws": "^8.21.3"

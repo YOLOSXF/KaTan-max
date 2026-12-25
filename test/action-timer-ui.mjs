@@ -89,6 +89,8 @@ try {
 
   await call('Page.enable');
   await call('Runtime.enable');
+  // Navigate after CDP attaches: Chrome may leave a newly-created target pending.
+  await call('Page.navigate', { url: origin });
   await viewport(1440, 960);
   await until("document.querySelector('#nameInput')");
   await run("$('#nameInput').value='计时测试';$('#nameInput').dispatchEvent(new Event('input'));$('#createBtn').click()");
