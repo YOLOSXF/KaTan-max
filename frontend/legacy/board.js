@@ -516,7 +516,7 @@ function drawBoard() {
     }
     if (!e.owner) continue;
     const owner = S.players.find(p => p.id === e.owner); if (!owner) continue;
-    const [light, main, dark] = srOf(owner.color);
+    const [light, main, dark] = srOf(playerColor(owner.color));
     const ang = Math.atan2(y2 - y1, x2 - x1);
     ctx.save(); ctx.translate((x1 + x2) / 2, (y1 + y2) / 2); ctx.rotate(ang + Math.PI / 2); ctx.scale(k, k);
     const g = ctx.createLinearGradient(-23, 0, 23, 0);
@@ -529,8 +529,8 @@ function drawBoard() {
 
   // —— 村庄 / 城市（原版 vill/city 路径 + 径向渐变）——
   for (const p of S.players) {
-    for (const vid of p.settleVerts) drawHouse(geom.vs[vid], p.color, false);
-    for (const vid of p.cityVerts) drawHouse(geom.vs[vid], p.color, true);
+    for (const vid of p.settleVerts) drawHouse(geom.vs[vid], playerColor(p.color), false);
+    for (const vid of p.cityVerts) drawHouse(geom.vs[vid], playerColor(p.color), true);
   }
 
   // —— 放置高亮 ——

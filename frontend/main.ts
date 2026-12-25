@@ -1,5 +1,6 @@
 import { createApp, nextTick } from 'vue'
 import App from './App.vue'
+import { installLegacyBridge } from './bridge/legacy'
 import { game, startupError } from './state/lobby'
 import gameUrl from './legacy/game.js?url'
 import boardUrl from './legacy/board.js?url'
@@ -17,16 +18,21 @@ function loadClassic(src: string) {
   })
 }
 
+const session = installLegacyBridge()
+
 async function start() {
-  createApp(App).mount('#lobby')
+  const app = createApp(App)
+  app.onUnmount(session.dispose)
+  app.mount('#lobby')
   await loadClassic(gameUrl)
   await loadClassic(boardUrl)
   game.value = window.katanGame
   await nextTick()
-  game.value.resume()
+  session.start()
 }
 
 start().catch(error => {
+  session.dispose()
   startupError.value = true
   console.error(error)
 })
