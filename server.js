@@ -6,6 +6,7 @@ import { fileURLToPath } from 'url';
 import { createRequire } from 'module';
 import { WebSocketServer } from 'ws';
 import { randomBytes } from 'crypto';
+import { createStaticHandler, securityHeaders } from './server/static.js';
 import { createGame, playerAct, serialize, addLog, ACTION_SECONDS_OPTIONS, nextActionDeadline, expireActionTimers } from './game/engine.js';
 import { ruleBotAction } from './bot.js';
 import { DEFAULT_AI_CONFIG } from './config.js';
@@ -34,12 +35,14 @@ const WS_MESSAGE_WINDOW_MS = 1000;
 const WS_MESSAGE_LIMIT = 120;
 if (!Number.isInteger(PORT) || PORT < 1 || PORT > 65535) throw new Error('PORT 必须是 1–65535 的整数');
 const AI_CONFIG = { ...DEFAULT_AI_CONFIG };
-const MIME = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png', '.webp': 'image/webp', '.json': 'application/json' };
 
 const rooms = new Map(); // code -> { players: [{ws,name,color}], game, started, settings, hostToken }
 const CODE_CHARS = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'; // 4 位纯大写房间码（去掉易混字符）
 const genCode = () => Array.from(randomBytes(4)).map(b => CODE_CHARS[b % CODE_CHARS.length]).join('');
-const publicDir = path.resolve(__dirname, 'public');
+const clientDir = path.resolve(__dirname, 'dist/client');
+// SEA supports an adjacent public/ override; source deployments prefer compiled assets.
+const publicDir = fs.existsSync(path.join(clientDir, 'index.html'))
+  ? clientDir : path.resolve(__dirname, 'public');
 
 // SEA 单文件模式下 public/ 内嵌在可执行文件中；源码运行时这里为空、只走磁盘。
 // 若可执行文件旁存在 public/ 目录，磁盘文件优先，便于部署时覆盖前端资源。
@@ -60,11 +63,7 @@ const embeddedAssets = (() => {
   } catch { return {}; }
 })();
 
-const securityHeaders = {
-  'X-Content-Type-Options': 'nosniff',
-  'Referrer-Policy': 'no-referrer',
-  'X-Frame-Options': 'DENY',
-};
+const serveStatic = createStaticHandler({ root: publicDir, embeddedAssets });
 
 const server = http.createServer((req, res) => {
   let p;
@@ -86,20 +85,7 @@ const server = http.createServer((req, res) => {
     res.writeHead(200, { ...securityHeaders, 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
     return res.end(JSON.stringify(list));
   }
-  if (p === '/') p = '/index.html';
-  const file = path.resolve(publicDir, '.' + p);
-  if (file !== publicDir && !file.startsWith(publicDir + path.sep)) { res.writeHead(403, securityHeaders); return res.end(); }
-  fs.readFile(file, (err, data) => {
-    if (err) {
-      const key = 'public/' + path.relative(publicDir, file).split(path.sep).join('/');
-      const asset = embeddedAssets[key];
-      if (asset == null) { res.writeHead(404, securityHeaders); return res.end('not found'); }
-      res.writeHead(200, { ...securityHeaders, 'Content-Type': MIME[path.extname(file)] || 'application/octet-stream' });
-      return res.end(asset);
-    }
-    res.writeHead(200, { ...securityHeaders, 'Content-Type': MIME[path.extname(file)] || 'application/octet-stream' });
-    res.end(data);
-  });
+  return serveStatic(req, res);
 });
 
 const wss = new WebSocketServer({ server, path: '/ws', maxPayload: 32768 });
