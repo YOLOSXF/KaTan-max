@@ -24,12 +24,12 @@
 
 **Interfaces:** Vite root is project root, publicDir is public; frontend output is dist/client. The Node server serves dist/client. Production keeps /api and /ws on the same origin. A typed window adapter receives public room snapshots/catalog data and delegates user commands to the existing send/connect logic. Original globals required by retained inline game handlers and browser regression tests remain available in the transitional classic scripts. Vue does not update descendants owned by game rendering.
 
-- [ ] Install Vue runtime plus Vite, @vitejs/plugin-vue, TypeScript and vue-tsc development tooling; add build:client, typecheck and dev:client scripts. Keep npm start as node server.js.
-- [ ] Move actual lobby/room rendering, roster and form event handling to Vue single-file components with typed props/state/actions. Preserve all IDs, CSS classes, labels, disabled explanations, AI settings and role changes. Use Vue event handlers and interpolation for migrated content, not v-html wrappers around legacy rendering.
-- [ ] Replace legacy lobby DOM rendering/listeners with the narrow adapter. Initialize classic game scripts only after Vue mounts and DOM is ready; preserve their global compatibility and normal reconnect startup. Split Canvas code from the remaining game controller without behavior changes.
-- [ ] Define public room/settings/catalog/listing types and the frontend adapter contract, with no server credentials or hidden game state. Type-check new TS/SFC code strictly; document the remaining JavaScript boundary honestly.
-- [ ] Build and type-check. Run existing UI regression against compiled assets; add focused browser coverage for Vue-owned nickname, room list, roster and settings behaviors where existing assertions do not cover them.
-- [ ] Report exact migration scope, verification and remaining transitional code; commit only owned frontend/config changes.
+- [x] Install Vue runtime plus Vite, @vitejs/plugin-vue, TypeScript and vue-tsc development tooling; add build:client, typecheck and dev:client scripts. Keep npm start as node server.js.
+- [x] Move actual lobby/room rendering, roster and form event handling to Vue single-file components with typed props/state/actions. Preserve all IDs, CSS classes, labels, disabled explanations, AI settings and role changes. Use Vue event handlers and interpolation for migrated content, not v-html wrappers around legacy rendering.
+- [x] Replace legacy lobby DOM rendering/listeners with the narrow adapter. Initialize classic game scripts only after Vue mounts and DOM is ready; preserve their global compatibility and normal reconnect startup. Split Canvas code from the remaining game controller without behavior changes.
+- [x] Define public room/settings/catalog/listing types and the frontend adapter contract, with no server credentials or hidden game state. Type-check new TS/SFC code strictly; document the remaining JavaScript boundary honestly.
+- [x] Build and type-check. Run existing UI regression against compiled assets; add focused browser coverage for Vue-owned nickname, room list, roster and settings behaviors where existing assertions do not cover them.
+- [x] Report exact migration scope, verification and remaining transitional code; commit only owned frontend/config changes.
 
 ## Task 2: Single-service production assets and packaging
 
@@ -37,18 +37,18 @@
 
 **Interfaces:** createStaticHandler({root, embeddedAssets}) returns (req,res) handler for frontend files; compiled files are under dist/client. APIs and WebSocket logic retain existing behavior. SEA output remains dist/katanpro-<platform>-<arch>, scratch is dist/sea and embedding input is dist/client. npm run build builds client then SEA; npm run release creates dist/katanpro-release containing minimal Node server, authoritative engine/Bots, frontend assets, package metadata, license and .env.example.
 
-- [ ] Add meaningful node:test cases for compiled HTML/JS/assets, content types, safe path handling, GET/HEAD, validators/cache behavior and optional compression. Observe missing capability before implementation.
-- [ ] Extract static handling with normalized containment checks, no-store HTML, immutable caching for Vite hashed bundles, revalidation for stable asset names, ETag and gzip for text only. Preserve existing malformed-path rejection and API no-store behavior.
-- [ ] Retain SEA disk override semantics and embedded fallback; resolve assets relative to executable or source root as appropriate.
-- [ ] Update SEA script to avoid deleting dist/client, embed compiled assets and verify startup/HTML/bundle fetches.
-- [ ] Create deterministic allowlisted source-runtime release package; verify it omits design sources and secrets and starts with npm ci --omit=dev.
-- [ ] Run existing network/hardening regression plus new asset checks and commit owned backend/build files.
+- [x] Add meaningful node:test cases for compiled HTML/JS/assets, content types, safe path handling, GET/HEAD, validators/cache behavior and optional compression. Observe missing capability before implementation.
+- [x] Extract static handling with normalized containment checks, no-store HTML, immutable caching for Vite hashed bundles, revalidation for stable asset names, ETag and gzip for text only. Preserve existing malformed-path rejection and API no-store behavior.
+- [x] Retain SEA disk override semantics and embedded fallback; resolve assets relative to executable or source root as appropriate.
+- [x] Update SEA script to avoid deleting dist/client, embed compiled assets and verify startup/HTML/bundle fetches.
+- [x] Create deterministic allowlisted source-runtime release package; verify it omits design sources and secrets and starts with npm ci --omit=dev.
+- [x] Run existing network/hardening regression plus new asset checks and commit owned backend/build files.
 
 ## Task 3: Documentation, integration and review
 
 **Files:** Update README.md, DEPLOY.md, .github/workflows/ci.yml, .gitignore; create docs/REFACTOR.md.
 
-- [ ] Document build/start, single-origin production, optional development Vite proxy, release layout, SEA behavior and actual migrated versus transitional modules. Keep original game rules/help and AI configuration documentation.
-- [ ] Update CI to typecheck and build the client before browser regression, retain network/simulation/timer tests, build and smoke-test SEA. Ensure standalone browser scripts cannot silently use the old frontend.
-- [ ] Verify source copy independence and unchanged engine/Bot files. Run typecheck, client build, complete npm test, all existing browser suites including action timer, SEA build/smoke and release-only smoke. Record exact results and asset/package sizes.
-- [ ] Obtain independent spec and quality review, fix important findings, re-run affected checks, and commit verified integration/docs.
+- [x] Document build/start, single-origin production, optional development Vite proxy, release layout, SEA behavior and actual migrated versus transitional modules. Keep original game rules/help and AI configuration documentation.
+- [x] Update CI to typecheck and build the client before browser regression, retain network/simulation/timer tests, build and smoke-test SEA. Ensure standalone browser scripts cannot silently use the old frontend.
+- [x] Verify source copy independence and unchanged engine/Bot files. Run typecheck, client build, complete npm test, all existing browser suites including action timer, SEA build/smoke and release-only smoke. Record exact results and asset/package sizes.
+- [x] Obtain independent spec and quality review, fix important findings, re-run affected checks, and commit verified integration/docs.
