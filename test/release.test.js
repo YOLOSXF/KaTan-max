@@ -22,9 +22,9 @@ function fixture(t) {
   const root = mkdtempSync(join(tmpdir(), 'katan-release-'));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const output = join(root, 'dist/katanpro-release');
-  function put(file) {
+  function put(file, contents = file) {
     mkdirSync(dirname(join(root, file)), { recursive: true });
-    writeFileSync(join(root, file), file);
+    writeFileSync(join(root, file), contents);
   }
   for (const file of [...runtime, ...compiled]) put(file);
   const run = () => createRelease(root);
@@ -33,6 +33,7 @@ function fixture(t) {
 
 test('release includes only runtime modules, metadata and compiled client assets', t => {
   const { output, put, run } = fixture(t);
+  put('README.md', 'Developer source marker\n[Refactor](docs/REFACTOR.md)\nnpm run build:client\nnpm run release\n');
   for (const dir of ['server', 'game', 'bots', 'dist/client/assets']) {
     for (const file of ['.env', '.env.local', 'tests/example.js', 'design/draft.png', 'private.test.js']) {
       put(dir + '/' + file);
@@ -43,12 +44,20 @@ test('release includes only runtime modules, metadata and compiled client assets
     'dist/client/.env', 'dist/client/assets/.cache/hidden.js', 'dist/client/assets/index-abcd1234.js.map',
     'dist/client/test/example.js', 'dist/client/design/draft.webp', 'dist/katanpro-release/stale.js',
   ]) put(file);
-  run();
+  const { size } = run();
   const files = readdirSync(output, { recursive: true, withFileTypes: true })
     .filter(entry => !entry.isDirectory())
     .map(entry => relative(output, join(entry.parentPath, entry.name)).split(sep).join('/'));
   assert.deepEqual(files.sort(), [...runtime, ...compiled].sort());
-  for (const file of files) assert.equal(readFileSync(join(output, file), 'utf8'), file);
+  const readme = readFileSync(join(output, 'README.md'), 'utf8');
+  assert.doesNotMatch(readme, /Developer source marker|docs\/REFACTOR\.md|npm run (?:build|release)/);
+  assert.match(readme, /npm ci --omit=dev\nnpm start/);
+  assert.match(readme, /\[DEPLOY\.md\]\(DEPLOY\.md\)/);
+  for (const file of files.filter(file => file !== 'README.md')) {
+    assert.equal(readFileSync(join(output, file), 'utf8'), file);
+  }
+  const bytes = files.reduce((total, file) => total + readFileSync(join(output, file)).length, 0);
+  assert.equal(size, bytes);
 });
 
 test('release rejects symlinked compiled assets before copying', t => {

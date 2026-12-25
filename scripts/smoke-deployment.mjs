@@ -26,22 +26,34 @@ child.stderr.on('data', b => { stderr += b; });
 child.on('error', error => { launchError = error; });
 const pause = ms => new Promise(r => setTimeout(r, ms));
 const origin = `http://127.0.0.1:${port}`;
+const httpTimeout = 5000;
+const request = (resource, timeout = httpTimeout) =>
+  fetch(origin + resource, { signal: AbortSignal.timeout(timeout) });
 let socket, deadline;
 try {
+  const readyBy = performance.now() + httpTimeout;
   let ready = false;
-  for (let n = 0; n < 100 && !ready; n++) {
+  while (!ready) {
     if (launchError) throw launchError;
     if (child.exitCode != null) throw new Error(`进程退出：${child.exitCode}\n${stderr}`);
-    try { ready = (await fetch(origin + '/api/rooms')).ok; } catch {}
+    const remaining = Math.ceil(readyBy - performance.now());
+    if (remaining <= 0) break;
+    try {
+      ready = (await request('/api/rooms', remaining)).ok;
+    } catch (error) {
+      if (error.name === 'TimeoutError') {
+        throw new Error(`等待服务启动超时\n${stderr}`, { cause: error });
+      }
+    }
     if (!ready) await pause(50);
   }
   assert.ok(ready, `服务启动失败：${stderr}`);
-  assert.deepEqual(await fetch(origin + '/api/rooms').then(r => r.json()), []);
-  const html = await fetch(origin).then(r => r.text());
+  assert.deepEqual(await request('/api/rooms').then(r => r.json()), []);
+  const html = await request('').then(r => r.text());
   assert.match(html, /KatanPro/);
   const entry = html.match(/<script[^>]+src="([^"]+)"/);
   assert.ok(entry, 'compiled Vue entry exists');
-  const js = await fetch(origin + entry[1]);
+  const js = await request(entry[1]);
   assert.equal(js.status, 200); assert.match(js.headers.get('content-type'), /javascript/);
   const text = await js.text();
   assert.ok(text.length > 1000);
@@ -49,9 +61,9 @@ try {
   const classicScripts = [...new Set(text.match(/\/assets\/(?:game|board)-[A-Za-z0-9_-]+\.js/g) || [])];
   assert.equal(classicScripts.length, 2, 'both classic game and board assets are emitted');
   for (const script of classicScripts) {
-    assert.equal((await fetch(origin + script)).status, 200, script);
+    assert.equal((await request(script)).status, 200, script);
   }
-  assert.equal((await fetch(origin + '/assets/terrain/wood.webp')).status, 200);
+  assert.equal((await request('/assets/terrain/wood.webp')).status, 200);
   socket = new WebSocket(`ws://127.0.0.1:${port}/ws`);
   // The first message requires a successful handshake. Bound both with one deadline.
   const [message] = await Promise.race([
