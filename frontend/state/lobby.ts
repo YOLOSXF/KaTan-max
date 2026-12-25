@@ -49,7 +49,10 @@ async function loadCatalog() {
     const res = await fetch('/api/bot-profiles')
     if (!res.ok) return false
     const catalog: BotCatalog = await res.json()
-    if (!Array.isArray(catalog.profiles) || !catalog.profiles.some(item => item.id === catalog.defaultDifficulty)) return false
+    if (!Array.isArray(catalog.profiles)
+      || !catalog.profiles.every(item => typeof item?.id === 'string' && item.id.length > 0
+        && typeof item.label === 'string' && typeof item.description === 'string')
+      || !catalog.profiles.some(item => item.id === catalog.defaultDifficulty)) return false
     profiles.value = catalog.profiles
     if (!profile(difficulty.value)) difficulty.value = catalog.defaultDifficulty
     return true
