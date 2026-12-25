@@ -33,6 +33,7 @@ function isMessage(value: unknown): value is ServerMessage {
         && (state.phase === 'play' || state.phase === 'over' || state.phase === 'setup')
         && list(map.hexes) && list(map.edges) && list(map.vertices) && list(map.ports)
         && object(state.bank) && object(state.tally) && list(state.log)
+        && object(state.longest) && object(state.army)
         && (state.phase !== 'setup' || (object(state.legal) && Array.isArray(state.legal.setup)))
     }
     case 'bot-progress':

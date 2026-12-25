@@ -62,7 +62,7 @@ export function createSession(events: SessionEvents, platform: Platform = browse
     }
   }
 
-  function receive(message: ServerMessage) {
+  function receive(message: ServerMessage, admitted: boolean) {
     switch (message.type) {
       case 'created':
         retryAllowed = false
@@ -96,7 +96,7 @@ export function createSession(events: SessionEvents, platform: Platform = browse
         break
       }
       case 'error':
-        if (/密码|不存在|已满/.test(message.msg)) {
+        if (!admitted && /密码|不存在|已满/.test(message.msg)) {
           retryAllowed = false
           events.onConnection('rejected')
         }
@@ -119,6 +119,7 @@ export function createSession(events: SessionEvents, platform: Platform = browse
     const protocol = location.protocol === 'https:' ? 'wss:' : 'ws:'
     const active = platform.open(`${protocol}//${location.host}/ws?${params}`)
     socket = active
+    let admitted = false
     active.onopen = () => {
       if (socket !== active) return
       attempts = 0
@@ -127,8 +128,12 @@ export function createSession(events: SessionEvents, platform: Platform = browse
     active.onmessage = event => {
       if (socket !== active) return
       const message = parseMessage(event.data)
-      if (message) receive(message)
-      else events.onNotice('收到无效服务器消息')
+      if (!message) {
+        events.onNotice('收到无效服务器消息')
+        return
+      }
+      if (message.type === 'me' || message.type === 'joined') admitted = true
+      receive(message, admitted)
     }
     active.onclose = event => {
       if (socket !== active) return
