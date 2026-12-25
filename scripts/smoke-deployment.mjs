@@ -20,12 +20,13 @@ const child = spawn(mode === 'sea' ? artifactPath : process.execPath,
       CATAN_AI_BASE_URL: '', CATAN_AI_MODEL: '', CATAN_AI_KEY: '' },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
+const closed = new Promise(resolve => child.once('close', resolve));
 let stderr = ''; let launchError;
 child.stderr.on('data', b => { stderr += b; });
 child.on('error', error => { launchError = error; });
 const pause = ms => new Promise(r => setTimeout(r, ms));
 const origin = `http://127.0.0.1:${port}`;
-let socket;
+let socket, deadline;
 try {
   let ready = false;
   for (let n = 0; n < 100 && !ready; n++) {
@@ -52,13 +53,21 @@ try {
   }
   assert.equal((await fetch(origin + '/assets/terrain/wood.webp')).status, 200);
   socket = new WebSocket(`ws://127.0.0.1:${port}/ws`);
-  const message = once(socket, 'message');
-  await once(socket, 'open');
-  const created = JSON.parse((await message)[0]);
+  // The first message requires a successful handshake. Bound both with one deadline.
+  const [message] = await Promise.race([
+    once(socket, 'message'),
+    new Promise((_, reject) => {
+      deadline = setTimeout(() => reject(new Error('WebSocket 握手或等待首条消息超时')), 5000);
+    }),
+  ]);
+  const created = JSON.parse(message);
   assert.equal(created.type, 'created'); assert.match(created.code, /^[A-Z2-9]{4}$/);
   assert.equal(stderr, '');
   console.log(`${mode} smoke passed: compiled Vue assets, legacy renderer, terrain, room API and WebSocket`);
 } finally {
+  clearTimeout(deadline);
   socket?.terminate();
-  if (child.exitCode == null) { const closed = once(child, 'exit'); child.kill(); await closed; }
+  if (child.pid && child.exitCode == null && child.signalCode == null) child.kill();
+  const forceKill = setTimeout(() => child.kill('SIGKILL'), 1000);
+  try { await closed; } finally { clearTimeout(forceKill); }
 }

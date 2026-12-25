@@ -1,12 +1,11 @@
 // 卡坦岛房间服务器：HTTP 静态 + WebSocket 权威状态
 import http from 'http';
-import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
-import { createRequire } from 'module';
+import sea from 'node:sea';
 import { WebSocketServer } from 'ws';
 import { randomBytes } from 'crypto';
-import { createStaticHandler, securityHeaders } from './server/static.js';
+import { createStaticHandler, securityHeaders, selectStaticRoot } from './server/static.js';
 import { createGame, playerAct, serialize, addLog, ACTION_SECONDS_OPTIONS, nextActionDeadline, expireActionTimers } from './game/engine.js';
 import { ruleBotAction } from './bot.js';
 import { DEFAULT_AI_CONFIG } from './config.js';
@@ -39,30 +38,16 @@ const AI_CONFIG = { ...DEFAULT_AI_CONFIG };
 const rooms = new Map(); // code -> { players: [{ws,name,color}], game, started, settings, hostToken }
 const CODE_CHARS = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'; // 4 位纯大写房间码（去掉易混字符）
 const genCode = () => Array.from(randomBytes(4)).map(b => CODE_CHARS[b % CODE_CHARS.length]).join('');
-const clientDir = path.resolve(__dirname, 'dist/client');
-// SEA supports an adjacent public/ override; source deployments prefer compiled assets.
-const publicDir = fs.existsSync(path.join(clientDir, 'index.html'))
-  ? clientDir : path.resolve(__dirname, 'public');
-
-// SEA 单文件模式下 public/ 内嵌在可执行文件中；源码运行时这里为空、只走磁盘。
-// 若可执行文件旁存在 public/ 目录，磁盘文件优先，便于部署时覆盖前端资源。
-// node:sea API：getRawAsset 自 v21.7，getAssetKeys 自 v22.20/v24.8；
-// 更早的运行时用内嵌的 manifest 清单配合 getAsset 读取。产物内嵌的是构建时的运行时。
-const embeddedAssets = (() => {
-  try {
-    const sea = createRequire(import.meta.url)('node:sea');
-    if (!sea.isSea()) return {};
-    const map = {};
-    if (typeof sea.getAssetKeys === 'function') {
-      for (const key of sea.getAssetKeys()) map[key] = Buffer.from(sea.getRawAsset(key));
-    } else {
-      const manifest = JSON.parse(sea.getAsset('manifest', 'utf8'));
-      for (const key of manifest.files) map['public/' + key] = Buffer.from(sea.getRawAsset('public/' + key));
-    }
-    return map;
-  } catch { return {}; }
-})();
-
+const isSea = sea.isSea();
+const publicDir = selectStaticRoot(__dirname, isSea);
+const embeddedAssets = {};
+if (isSea) {
+  // Older Node 22 versions lack getAssetKeys; the build embeds a manifest for them.
+  const keys = typeof sea.getAssetKeys === 'function'
+    ? sea.getAssetKeys()
+    : JSON.parse(sea.getAsset('manifest', 'utf8')).files.map(file => 'public/' + file);
+  for (const key of keys) embeddedAssets[key] = Buffer.from(sea.getRawAsset(key));
+}
 const serveStatic = createStaticHandler({ root: publicDir, embeddedAssets });
 
 const server = http.createServer((req, res) => {
