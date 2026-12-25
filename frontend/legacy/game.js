@@ -7,12 +7,7 @@ const HEXC = { wood: '#33513e', brick: '#96523f', sheep: '#6b8a55', wheat: '#b39
 const DEV = { knight: ['骑士', '🛡️'], vp: ['胜利点', '⭐'], road: ['筑路工', '🛤️'], year: ['丰收之年', '🌻'], mono: ['垄断之年', '🏦'] };
 const DICEU = ['', '⚀', '⚁', '⚂', '⚃', '⚄', '⚅'];
 const BANK_SIZE = 29;
-// Presentation-only mapping also updates pieces in games held by an older server.
-const PLAYER_COLOR_DISPLAY = {
-  '#c05f4f':'#cf342d', '#3f7b9b':'#1763c0', '#568361':'#197344', '#b5843e':'#b95d00',
-  '#896699':'#733bb3', '#a69836':'#92720a', '#378c85':'#00838b', '#b45f85':'#c32e7a',
-};
-const playerColor = color => PLAYER_COLOR_DISPLAY[color] || color;
+const { playerColor, displayOwnRes, displayTotal } = window.katanBridge;
 const MAP_NAMES = window.katanLobby.mapNames;
 const botCatalogReady = window.katanLobby.catalogReady;
 const EXP = { 2: 2.78, 3: 5.56, 4: 8.33, 5: 11.11, 6: 13.89, 7: 16.67, 8: 13.89, 9: 11.11, 10: 8.33, 11: 5.56, 12: 2.78 };
@@ -41,7 +36,7 @@ const BUILD_ART = {
   buyDev: { icon:'/assets/ui/build-dev-icon.webp', card:'/assets/ui/build-dev.webp', alt:'发展卡建造成本：羊毛 1、小麦 1、矿石 1' },
 };
 const buildIcon = mode => `<img class="build-icon" src="${BUILD_ART[mode]?.icon || ''}" alt="" width="22" height="22" draggable="false">`;
-let actionPending = false, retryAllowed = true, lastDiceStamp = null, pendingBuild = null;
+let actionPending = false, lastDiceStamp = null, pendingBuild = null;
 let buildPreviewTimer = 0, buildPreviewFor = null, buildPress = null, buildLongPress = null;
 let offerDialogDismissedKey = '', offerDialogRenderKey = '', offerOutcomeDismissedAt = 0, offerActiveKey = '';
 const DICE_MIN_ROLL_MS = 700, DICE_REMOTE_ROLL_MS = 650, DICE_SETTLE_MS = 480,
@@ -51,20 +46,12 @@ const PRODUCTION_HOLD_MS = 460, PRODUCTION_FLIGHT_MS = 720, PRODUCTION_MAX_CONCU
   PRODUCTION_STAGGER_MS = 120;
 let diceMotion = null, productionFx = null, productionRail = null, productionRailHideTimer = 0;
 const prefersReducedMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
-let ws = null, S = null, myToken = null, pickMode = null, hoverTarget = null, modalKind = null;
+let pickMode = null, hoverTarget = null, modalKind = null;
 let resultOpen = false, resultShownGameId = null, resultExpandedPlayer = null, resultRestartPending = false;
-let botProgress = null;
 const BOT_TOOL_LABELS = Object.freeze({ inspectBuilds:'建造位置', inspectResources:'资源缺口',
   evaluateTrade:'交易收益', inspectRobber:'强盗落点', inspectHistory:'近期局势' });
 const BOT_PHASE_LABELS = Object.freeze({ thinking:'分析当前局面', continue:'继续决策', tool:'读取只读工具结果',
   repair:'校正不合法的建议', review:'复核关键动作', formatFallback:'切换兼容输出格式' });
-let name = localStorage.getItem('catan_name') || '';
-let reconnectTimer = null, reconnectAttempts = 0;
-let reconnectPassword = '';
-let roomCode = (new URLSearchParams(location.search).get('room') || '').toUpperCase();
-let currentRoom = null;
-let watchRoom = new URLSearchParams(location.search).get('watch') === '1';
-const tokenKey = (code, watching = watchRoom) => (watching ? 'catan_watch_tk_' : 'catan_tk_') + code;
 function esc(value) {
   return String(value ?? '').replace(/[&<>'"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', "'": '&#39;', '"': '&quot;' }[c]));
 }
@@ -129,114 +116,56 @@ function connectionStatus(text, offline = false) {
   $('#connectionStatus').textContent = text;
   $('#connectionStatus').classList.toggle('offline', offline);
 }
-function connect(code, password = '', mode = 'multiplayer') {
-  if (ws) { ws.onclose = null; ws.close(); }
-  clearTimeout(reconnectTimer); reconnectTimer = null;
-  retryAllowed = true;
-  if (password) reconnectPassword = password;
-  if (code && !password) password = reconnectPassword;
-  connectionStatus('连接中', true);
-  const proto = location.protocol === 'https:' ? 'wss' : 'ws';
-  let u = `${proto}://${location.host}/ws?name=${encodeURIComponent(name)}${code ? '&room=' + code : ''}${password ? '&password=' + encodeURIComponent(password) : ''}`;
-  if (!code) u += '&mode=' + encodeURIComponent(mode);
-  if (code && watchRoom) u += '&spectate=1';
-  if (code && myToken) u += '&token=' + encodeURIComponent(myToken);
-  const socket = ws = new WebSocket(u);
-  ws.onopen = () => { reconnectAttempts = 0; connectionStatus('已连接'); };
-  ws.onmessage = (e) => {
-    if (ws !== socket) return;
-    let m; try { m = JSON.parse(e.data); } catch { return toast('收到无效服务器消息'); }
-    if (m.type === 'created') { location.href = '/?room=' + m.code; }
-    else if (m.type === 'left') {
-      retryAllowed = false;
-      localStorage.removeItem(tokenKey(roomCode));
-      location.href = '/';
-    }
-    else if (m.type === 'me') {
-      myToken = m.token;
-      watchRoom = !!m.spectator;
-      if (code && m.token) {
-        localStorage.setItem(tokenKey(code), m.token);
-        if (localStorage.getItem(tokenKey(code, !watchRoom)) === m.token) localStorage.removeItem(tokenKey(code, !watchRoom));
-      }
-    }
-    else if (m.type === 'joined' || m.type === 'room') {
-      if (!m.room.started && S) { resetDicePresentation(); cancelResourceMotion(false); S = null; botProgress = null; closeModal(); hideResultScreen(false); resultShownGameId = null; }
-      $('#endGameBtn').hidden = !(m.room.started && m.room.isHost && m.room.mode === 'ai-only');
-      showRoom(m.room);
-    }
-    else if (m.type === 'state') {
-      const previous = S;
-      const keepProduction = !!(productionFx && previous && previous.id === m.state.id
-        && productionFx.gameId === m.state.id && productionFx.diceWhen === m.state.dice?.when
-        && m.state.winner == null);
-      if (!keepProduction) cancelResourceMotion(false);
-      if ((S && S.id !== m.state.id) || m.state.winner != null) botProgress = null;
-      actionPending = false;
-      if (S && (S.id !== m.state.id || S.current !== m.state.current || m.state.eventPending)) {
-        pendingBuild = null;
-        if (!['discard', 'steal'].includes(modalKind)) closeModal();
-      }
-      syncRobberMotion(previous, m.state);
-      S = m.state; clockReceivedAt = performance.now(); showGame();
-      syncDiceMotion(previous, m.state);
-      queueProductionMotion(previous, m.state);
-      if (S.roadBuildLeft && S.viewer === S.current) pickMode = 'road';
-      render();
-      if (modalKind === 'trade') window.refreshTrade?.();
-    }
-    else if (m.type === 'bot-progress') {
-      if (!S || m.gameId !== S.id || !Number.isInteger(m.actor) || !S.players[m.actor]) return;
-      if (m.phase === 'done') {
-        if (botProgress?.runId === m.runId) botProgress = null;
-      } else if (Object.hasOwn(BOT_PHASE_LABELS, m.phase)) {
-        if (botProgress?.runId !== m.runId) botProgress = { runId:m.runId, actor:m.actor, tools:[] };
-        botProgress.phase = m.phase;
-        if (m.phase === 'tool' && Object.hasOwn(BOT_TOOL_LABELS, m.tool) && !botProgress.tools.includes(m.tool))
-          botProgress.tools.push(m.tool);
-      }
-      renderBotProgress();
-    }
-    else if (m.type === 'error') {
-      actionPending = false;
-      if (resultRestartPending) {
-        resultRestartPending = false;
-        if (resultOpen) { renderResultActions(); $('#resultRestart')?.focus({ preventScroll: true }); }
-      }
-      stopDiceMotion(true); cancelResourceMotion(true); toast(m.msg);
-      if (/密码|不存在|已满/.test(m.msg)) { retryAllowed = false; connectionStatus('未连接', true); }
-      if (/密码/.test(m.msg)) window.katanLobby.focusPassword();
-    }
-  };
-  ws.onclose = e => {
-    if (ws !== socket) return;
-    botProgress = null;
-    if (S) renderBotProgress();
-    stopDiceMotion(true);
-    cancelResourceMotion(true);
-    actionPending = false; connectionStatus('连接断开', true);
-    if (e.code === 4001) { retryAllowed = false; toast('此席位已在另一个页面打开'); }
-    if (!retryAllowed || !roomCode || reconnectTimer) return;
-    toast('连接断开，正在重连…');
-    const delay = Math.min(15000, 1500 * 2 ** Math.min(reconnectAttempts++, 3));
-    reconnectTimer = setTimeout(() => { reconnectTimer = null; connect(roomCode); }, delay);
-  };
+// Presentation hooks run on either side of the canonical snapshot update.
+function beforeSnapshot(previous, next) {
+  const keepProduction = !!(productionFx && previous && previous.id === next.id && previous.viewer === next.viewer
+    && productionFx.gameId === next.id && productionFx.diceWhen === next.dice?.when && next.winner == null);
+  if (!keepProduction) cancelResourceMotion(false);
+  actionPending = false;
+  if (previous && (previous.id !== next.id || previous.current !== next.current || next.eventPending)) {
+    pendingBuild = null;
+    if (!['discard', 'steal'].includes(modalKind)) closeModal();
+  }
+  syncRobberMotion(previous, next);
 }
-function reconnectIfClosed() {
-  if (retryAllowed && roomCode && name && !reconnectTimer && ws?.readyState === WebSocket.CLOSED) connect(roomCode);
+function afterSnapshot(previous, next) {
+  clockReceivedAt = performance.now();
+  showGame();
+  syncDiceMotion(previous, next);
+  queueProductionMotion(previous, next);
+  if (next.roadBuildLeft && next.viewer === next.current) pickMode = 'road';
+  render();
+  if (modalKind === 'trade') window.refreshTrade?.();
 }
-/* ---------- Vue 大厅与对局共用的连接 ---------- */
-function showRoom(r) {
-  currentRoom = r;
-  roomCode = r.code;
-  watchRoom = r.viewerKind === 'spectator' || r.mode === 'ai-only';
-  const query = '?room=' + r.code + (watchRoom ? '&watch=1' : '');
-  if (location.search !== query) history.replaceState(null, '', '/' + query);
-  window.katanLobby.showRoom(r);
+function resetGamePresentation() {
+  resetDicePresentation();
+  cancelResourceMotion(false);
+  closeModal();
+  hideResultScreen(false);
+  resultShownGameId = null;
+}
+function presentRoom(r) {
+  $('#endGameBtn').hidden = !(r.started && r.isHost && r.mode === 'ai-only');
   if (!r.started) {
     $('#lobby').hidden = false;
     $('#game').hidden = true;
   }
+}
+function presentError(message) {
+  actionPending = false;
+  if (resultRestartPending) {
+    resultRestartPending = false;
+    if (resultOpen) { renderResultActions(); $('#resultRestart')?.focus({ preventScroll: true }); }
+  }
+  stopDiceMotion(true);
+  cancelResourceMotion(true);
+  toast(message);
+}
+function disconnected() {
+  if (S) renderBotProgress();
+  stopDiceMotion(true);
+  cancelResourceMotion(true);
+  actionPending = false;
 }
 function difficultyBadge(p) {
   if (p.kind !== 'bot') return '';
@@ -253,10 +182,7 @@ function copyLink() {
   navigator.clipboard.writeText(url).then(() => toast('邀请链接已复制', true), () => prompt('复制链接发给朋友：', url));
 }
 
-function send(obj) {
-  if (!ws || ws.readyState !== 1) { toast('连接尚未恢复，请稍后重试'); return false; }
-  ws.send(JSON.stringify(obj)); return true;
-}
+function send(obj) { return window.katanBridge.send(obj); }
 function act(a) {
   if (actionPending) return false;
   const localRoll = a?.type === 'roll' && !actionReason('roll') && !prefersReducedMotion();
@@ -349,9 +275,7 @@ setInterval(renderDuration, 1000);
 setInterval(renderTurnTimer, 250);
 function render() {
   renderDuration();
-  S.players.forEach(p => { p.color = playerColor(p.color); });
-  S.log.forEach(entry => { entry.color = playerColor(entry.color); });
-  if (S.offer) S.offer.fromColor = playerColor(S.offer.fromColor);
+  window.katanBridge.notifySnapshot();
   const spectating = !me();
   if ($('#game').classList.contains('spectating') !== spectating) needResizeFit = true;
   $('#game').classList.toggle('spectating', spectating);
@@ -546,24 +470,6 @@ matchMedia('(prefers-reduced-motion: reduce)').addEventListener?.('change', even
 });
 
 /* ---------- 掷骰产出动效 ---------- */
-function displayOwnRes(r) {
-  if (!S || S.viewer < 0) return 0;
-  const own = S.players[S.viewer];
-  if (productionFx && productionFx.gameId === S.id) {
-    const pending = (productionFx.ownResGranted?.[r] || 0) - (productionFx.arrivedRes?.[r] || 0);
-    return Math.max(0, (own.res?.[r] ?? 0) - pending);
-  }
-  return own.res?.[r] ?? 0;
-}
-function displayTotal(i) {
-  const p = S?.players?.[i];
-  if (!p) return 0;
-  if (productionFx && productionFx.gameId === S.id) {
-    const pending = (productionFx.totalsGranted?.[i] || 0) - (productionFx.arrivedTotals?.[i] || 0);
-    return Math.max(0, p.total - pending);
-  }
-  return p.total;
-}
 function queueProductionMotion(previous, next) {
   if (!previous || previous.id !== next.id || !next.dice || !next.production) return;
   if (next.production.when !== next.dice.when || previous.dice?.when === next.dice.when) return;
@@ -576,17 +482,9 @@ function queueProductionMotion(previous, next) {
   if (!grants.length) return;
   const hexOrder = new Map(next.map.hexes.map((h, i) => [h.id, i]));
   grants.sort((a, b) => (hexOrder.get(a.hexId) - hexOrder.get(b.hexId)) || a.player - b.player);
-  const viewer = next.viewer;
-  const totalsGranted = next.players.map(() => 0);
-  const ownResGranted = Object.fromEntries(RES.map(r => [r, 0]));
-  for (const g of grants) {
-    totalsGranted[g.player] += g.amount;
-    if (g.player === viewer) ownResGranted[g.resource] += g.amount;
-  }
+  window.katanBridge.beginProduction(grants);
   productionFx = {
-    gameId: next.id, diceWhen: next.dice.when, grants, totalsGranted, ownResGranted,
-    arrivedTotals: next.players.map(() => 0),
-    arrivedRes: Object.fromEntries(RES.map(r => [r, 0])),
+    gameId: next.id, diceWhen: next.dice.when, grants,
     queue: [], active: 0, started: false, tokens: new Set(), layer: null, usesRail: false,
   };
 }
@@ -612,6 +510,7 @@ function removeProductionRail(immediate = true) {
 function cancelResourceMotion(align = true) {
   const fx = productionFx;
   productionFx = null;
+  window.katanBridge.clearProduction();
   if (fx) {
     for (const node of fx.tokens || []) {
       try { node.getAnimations?.().forEach(animation => animation.cancel()); } catch {}
@@ -640,7 +539,7 @@ function buildProductionRail(fx) {
   rail.style.top = `${Math.round(Math.max(64, top))}px`;
   rail.innerHTML = `<span class="production-rail-title">本轮产出</span>` + [...railPlayers].sort((a, b) => a - b).map(i => {
     const p = S.players[i];
-    return `<span class="prod-chip" data-player-index="${i}" style="--seat-color:${p.color}"><i class="prod-seat">${i + 1}</i><span class="prod-chip-name">${esc(p.name)}</span><b data-prod-total>手 ${displayTotal(i)}</b></span>`;
+    return `<span class="prod-chip" data-player-index="${i}" style="--seat-color:${playerColor(p.color)}"><i class="prod-seat">${i + 1}</i><span class="prod-chip-name">${esc(p.name)}</span><b data-prod-total>手 ${displayTotal(i)}</b></span>`;
   }).join('');
   document.body.appendChild(rail);
   productionRail = rail;
@@ -742,8 +641,7 @@ function updateProductionArrivalDOM(grant) {
 }
 function applyProductionArrival(fx, grant) {
   if (productionFx !== fx) return;
-  fx.arrivedTotals[grant.player] = (fx.arrivedTotals[grant.player] || 0) + grant.amount;
-  if (grant.player === S.viewer) fx.arrivedRes[grant.resource] = (fx.arrivedRes[grant.resource] || 0) + grant.amount;
+  window.katanBridge.arriveProduction(grant);
   updateProductionArrivalDOM(grant);
 }
 async function runProductionToken(fx, grant, delay = 0) {
@@ -770,7 +668,7 @@ async function runProductionToken(fx, grant, delay = 0) {
   node.dataset.amount = String(grant.amount);
   node.dataset.hex = grant.hexId;
   node.style.left = `${x0}px`; node.style.top = `${startY}px`;
-  node.style.setProperty('--seat-color', S.players[grant.player].color);
+  node.style.setProperty('--seat-color', playerColor(S.players[grant.player].color));
   node.innerHTML = `<img src="/assets/resources/${grant.resource}.webp" alt="" draggable="false"/><b>×${grant.amount}</b><i>${grant.player + 1}</i>`;
   fx.layer.appendChild(node);
   fx.tokens.add(node);
@@ -794,6 +692,7 @@ async function runProductionToken(fx, grant, delay = 0) {
 function finishProductionMotion(fx) {
   if (productionFx !== fx) return;
   productionFx = null;
+  window.katanBridge.clearProduction();
   fx.layer?.remove();
   fx.layer = null;
   fx.tokens.clear();
@@ -830,7 +729,7 @@ function renderHeader() {
   }
   const cur = S.players[activePlayer()];
   const ph = S.phase === 'setup' ? '摆放' : S.phase === 'over' ? '已结束' : `回合 ${S.turn}`;
-  $('#turnBanner').innerHTML = `<span class="turn-pill">${ph}</span><span><b style="color:${cur.color}">${esc(cur.name)}${cur.kind === 'bot' ? ` · ${S.players.indexOf(cur) + 1} 号` : ''}</b>${S.phase === 'over' ? '' : ' 的回合'}</span><span id="turnTimer" class="turn-timer" data-turn-timer role="timer" aria-live="off" hidden></span>`;
+  $('#turnBanner').innerHTML = `<span class="turn-pill">${ph}</span><span><b style="color:${playerColor(cur.color)}">${esc(cur.name)}${cur.kind === 'bot' ? ` · ${S.players.indexOf(cur) + 1} 号` : ''}</b>${S.phase === 'over' ? '' : ' 的回合'}</span><span id="turnTimer" class="turn-timer" data-turn-timer role="timer" aria-live="off" hidden></span>`;
   $('#gameGoal').textContent = `${S.players.length} 位玩家 · 目标 ${S.settings.targetVP} 分`;
   $('#boardSubtitle').textContent = `${S.map.hexes.length} 块地形 · ${S.map.ports.length} 座港口`;
 }
@@ -847,7 +746,7 @@ function renderSidebar() {
     const fallback = l.kind === 'bot-fallback';
     const tools = thought && Array.isArray(l.detail?.tools)
       ? l.detail.tools.filter(tool => Object.hasOwn(BOT_TOOL_LABELS, tool)).slice(0, 2) : [];
-    return `<div class="logline ${thought ? 'bot-thought' : ''} ${fallback ? 'bot-fallback' : ''}">${thought ? '<span class="thought-tag">AI 决策摘要</span>' : fallback ? '<span class="thought-tag fallback-tag">规则接手</span>' : ''}<b style="color:${l.color || '#7e8f69'}">${esc(l.name)}${l.seat ? ` · ${l.seat} 号` : ''}</b> ${esc(l.text)}${tools.length ? `<div class="thought-tools">${tools.map(tool => `<span>查验 ${BOT_TOOL_LABELS[tool]}</span>`).join('')}</div>` : ''}</div>`;
+    return `<div class="logline ${thought ? 'bot-thought' : ''} ${fallback ? 'bot-fallback' : ''}">${thought ? '<span class="thought-tag">AI 决策摘要</span>' : fallback ? '<span class="thought-tag fallback-tag">规则接手</span>' : ''}<b style="color:${playerColor(l.color || '#7e8f69')}">${esc(l.name)}${l.seat ? ` · ${l.seat} 号` : ''}</b> ${esc(l.text)}${tools.length ? `<div class="thought-tools">${tools.map(tool => `<span>查验 ${BOT_TOOL_LABELS[tool]}</span>`).join('')}</div>` : ''}</div>`;
   }).join('');
   log.scrollTop = nearTop ? 0 : oldTop + log.scrollHeight - oldHeight;
   renderStats();
@@ -878,7 +777,7 @@ function renderPlayerCards() {
     card.className = `pcard${i === active ? ' cur' : ''}`;
     card.dataset.playerIndex = i;
     card.setAttribute('aria-current', String(i === active));
-    card.style.setProperty('--player-color', p.color);
+    card.style.setProperty('--player-color', playerColor(p.color));
     card.innerHTML = `<div class="top"><span class="avatar" aria-label="玩家 ${i + 1}" title="玩家 ${i + 1}">${i + 1}</span><span class="player-identity"><span class="nm" title="${esc(p.name)}">${esc(p.name)}${i === S.viewer ? '<small class="you-tag">你</small>' : ''}</span>${difficultyBadge(p)}</span>${i === active ? '<span class="turn-status"><i></i>行动中</span>' : ''}<span class="vp"><b>${p.vp}</b>分</span></div>
       <div class="pcard-metrics" aria-label="${esc(p.name)}的建筑与行动统计">
         <div title="村庄"><span>${icon('settlement')}村庄</span><strong>${p.settlements}</strong></div>
@@ -914,7 +813,7 @@ function renderBotProgress() {
   const player = S.players[botProgress.actor];
   const phase = BOT_PHASE_LABELS[botProgress.phase] || BOT_PHASE_LABELS.thinking;
   box.hidden = false;
-  box.innerHTML = `<div class="bot-progress-head"><span class="bot-progress-dot"></span><b style="color:${player.color}">${esc(player.name)} · ${botProgress.actor + 1} 号</b><span>${phase}…</span></div>${botProgress.tools.length ? `<div class="thought-tools">${botProgress.tools.map(tool => `<span>已查 ${BOT_TOOL_LABELS[tool]}</span>`).join('')}</div>` : '<small>正在整理公开局势和自己的短期目标</small>'}`;
+  box.innerHTML = `<div class="bot-progress-head"><span class="bot-progress-dot"></span><b style="color:${playerColor(player.color)}">${esc(player.name)} · ${botProgress.actor + 1} 号</b><span>${phase}…</span></div>${botProgress.tools.length ? `<div class="thought-tools">${botProgress.tools.map(tool => `<span>已查 ${BOT_TOOL_LABELS[tool]}</span>`).join('')}</div>` : '<small>正在整理公开局势和自己的短期目标</small>'}`;
 }
 function renderHand() {
   const m = me();
@@ -975,7 +874,7 @@ function renderActionBar() {
   if (S.phase === 'over') {
     const winner = S.players[S.winner];
     const host = !!currentRoom?.isHost;
-    bar.innerHTML = `<span class="waitmsg">本局冠军 <b style="color:${esc(winner.color)}">${esc(winner.name)}</b> · ${winner.vp} 分</span>
+    bar.innerHTML = `<span class="waitmsg">本局冠军 <b style="color:${esc(playerColor(winner.color))}">${esc(winner.name)}</b> · ${winner.vp} 分</span>
       ${hasFinalResult() ? '<button class="btn" id="resultOpenBtn" type="button" onclick="openResultScreen()">查看本局结算</button>' : ''}
       ${host ? '<button class="btn primary" type="button" onclick="send({type:\'restart\'})">再来一局 →</button>' : '<span class="waitmsg">等待房主开始下一局</span>'}`;
     return;
@@ -1166,7 +1065,7 @@ function offerResponseHTML(o, view) {
   const chip = (i, kind, label) => {
     const p = players(i);
     if (!p) return '';
-    return `<span class="tp-respond is-${kind}"><i style="background:${esc(p.color)}"></i>${esc(p.name)}<small>${label}</small></span>`;
+    return `<span class="tp-respond is-${kind}"><i style="background:${esc(playerColor(p.color))}"></i>${esc(p.name)}<small>${label}</small></span>`;
   };
   const chips = [];
   if (view === 'outgoing') {
@@ -1224,7 +1123,7 @@ function renderOfferDialog(o, view) {
         <h2 class="sr-only" id="offerDialogTitle">${esc(title)}</h2>
         <p class="sr-only">${esc(subtitle)}：你将获得 ${esc(bundlePlain(receive))}，你需要支付 ${esc(bundlePlain(pay))}。</p>
         <button type="button" class="tp-close" aria-label="收起交易提案" onclick="dismissOfferDialog()"></button>
-        <div class="tp-name" style="--offer-color:${esc(o.fromColor)}" title="${esc(o.fromName)}">${esc(o.fromName)}</div>
+        <div class="tp-name" style="--offer-color:${esc(playerColor(o.fromColor))}" title="${esc(o.fromName)}">${esc(o.fromName)}</div>
         ${view === 'incoming' ? '' : `<div class="tp-title"><span>${esc(title)}</span></div>`}
         <div class="tp-subtitle"><span>${esc(subtitle)}</span></div>
         <div class="tp-res tp-res-left" data-rows="${leftRows}">${offerRowsHTML(receive)}</div>
@@ -1380,7 +1279,7 @@ window.openTrade = () => {
   const r = m.res || {};
   const rate = (g) => me().ports?.[g] || 4;
   const bundleInputs = (prefix, max) => RES.map(res => `<div class="trade-res-row"><span class="trade-res-label">${resourceIcon(res)}<span>${CN[res]}<small id="${prefix}_state_${res}"></small></span></span><div class="stepper"><button type="button" aria-label="减少${CN[res]}" onclick="tradeStep('${prefix}_${res}',-1)">−</button><input aria-label="${prefix==='give'?'给出':'想要'}${CN[res]}数量" id="${prefix}_${res}" type="number" min="0" max="${max(res)}" value="0" readonly tabindex="-1"><button type="button" aria-label="增加${CN[res]}" onclick="tradeStep('${prefix}_${res}',1)">＋</button></div></div>`).join('');
-  const targetInputs = S.players.map((p, i) => i === S.viewer ? '' : `<label class="trade-person"><input type="checkbox" class="trade-target" value="${i}" checked><span class="dot" style="background:${p.color}"></span>${esc(p.name)}</label>`).join('');
+  const targetInputs = S.players.map((p, i) => i === S.viewer ? '' : `<label class="trade-person"><input type="checkbox" class="trade-target" value="${i}" checked><span class="dot" style="background:${playerColor(p.color)}"></span>${esc(p.name)}</label>`).join('');
   openModal(`<div id="tradeTimer" class="turn-timer turn-timer--trade" data-turn-timer role="timer" aria-live="off" hidden></div><div class="trade-scroll"><span class="eyebrow">A FAIR EXCHANGE</span><h3>让每一张资源，物尽其用</h3>
     <div class="trade-inventory" aria-label="我的资源与银行库存">${RES.map(res => `<div class="res-${res}">${resourceIcon(res)}<span>${CN[res]}</span><strong id="stock_${res}"></strong><small id="bank_stock_${res}"></small></div>`).join('')}</div>
     <div class="trade-title">银行交易 <span>有港口时自动采用最优比例</span></div>
@@ -1519,7 +1418,7 @@ function renderResultRanking() {
       ['城市', entry.stats.cities, '座'], ['村庄', entry.stats.settlements, '座'], ['道路', entry.stats.roads, '条'],
       ['最长道路', entry.stats.longestRoadLength, '段'], ['已出骑士', entry.stats.knightsPlayed, '张'], ['强盗行动', entry.stats.robberMoves, '次'],
     ];
-    return `<article class="${classes}" data-result-player="${entry.player}" style="--player-color:${esc(p.color)}">
+    return `<article class="${classes}" data-result-player="${entry.player}" style="--player-color:${esc(playerColor(p.color))}">
       <button type="button" class="result-row-toggle" aria-expanded="false" aria-controls="resultDetail${entry.player}" onclick="toggleResultRow(${entry.player})">
         ${resultRankMarkup(entry, tied)}
         <span class="result-who"><span class="result-player-dot" aria-hidden="true"></span><span class="result-name">${esc(p.name)}</span>${me ? '<span class="you-tag">你</span>' : ''}${bot}</span>
@@ -1690,7 +1589,7 @@ function renderModals() {
   if (S.stealFrom?.length && S.viewer === S.current) {
     if (modalKind !== 'steal') {
       modalKind = 'steal';
-      const btns = S.stealFrom.map(i => { const p = S.players[i]; return `<button class="stealbtn" onclick="act({type:'steal',from:${i}});closeModal()"><span class="dot" style="background:${p.color}"></span>抢 <b>${esc(p.name)}</b>（手里 ${p.total} 张）</button>`; }).join('');
+      const btns = S.stealFrom.map(i => { const p = S.players[i]; return `<button class="stealbtn" onclick="act({type:'steal',from:${i}});closeModal()"><span class="dot" style="background:${playerColor(p.color)}"></span>抢 <b>${esc(p.name)}</b>（手里 ${p.total} 张）</button>`; }).join('');
       openModal(`<h3>🥷 强盗来袭 — 选择抢劫目标</h3>${btns}`, 'steal');
     }
     return;
@@ -1741,29 +1640,7 @@ function renderModals() {
 }
 window.closeModal = closeModal;
 
-/* The Vue entry point calls resume only after board.js has initialized. */
-window.katanGame = {
-  resume() {
-    if (roomCode) {
-      myToken = localStorage.getItem(tokenKey(roomCode));
-      if (name) connect(roomCode);
-    }
-    // A tab becoming visible while board.js is downloading must not join
-    // without a saved token or bypass the nickname form on a fresh invite.
-    window.addEventListener('online', reconnectIfClosed);
-    document.addEventListener('visibilitychange', () => { if (!document.hidden) reconnectIfClosed(); });
-  },
-  create(nickname, mode) {
-    name = nickname;
-    connect(null, '', mode);
-  },
-  join(nickname, code, password, watch) {
-    name = nickname;
-    roomCode = code;
-    watchRoom = watch;
-    myToken = localStorage.getItem(tokenKey(code));
-    connect(code, password);
-  },
-  canResume(code) { return !!localStorage.getItem(tokenKey(code, false)); },
-  send, copyLink, toast,
+window.katanPresentation = {
+  beforeSnapshot, afterSnapshot, resetGame: resetGamePresentation, showRoom: presentRoom,
+  renderBotProgress, connectionStatus, disconnected, error: presentError, toast, copyLink,
 };

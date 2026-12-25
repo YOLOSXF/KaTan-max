@@ -6,7 +6,6 @@ import { catalogReady, game, mapNames, profile, room, startupError } from './sta
 
 const lobby = useTemplateRef('lobbyView')
 window.katanLobby = {
-  showRoom(snapshot) { room.value = snapshot },
   focusPassword() { lobby.value?.focusPassword() },
   catalogReady,
   profile,

@@ -1,5 +1,5 @@
-// The lobby only receives the server's public projections. Game state and
-// reconnect tokens stay inside the existing WebSocket controller.
+import type { BotProgress, GameAction, GameSnapshot } from './game'
+
 export type Mode = 'multiplayer' | 'ai-only'
 export type MapSize = 'small' | 'medium' | 'large' | 'epic' | 'twin'
 export type StartBonus = 'none' | 'random1' | 'random2'
@@ -62,7 +62,7 @@ export interface BotCatalog {
   profiles: BotProfile[]
 }
 
-type SettingsChange = Partial<Pick<RoomSettings, 'mapSize' | 'targetVP' | 'startBonus' | 'actionSeconds'>> & {
+type SettingsChange = Partial<RoomSettings> & {
   password?: string
 }
 
@@ -72,20 +72,37 @@ export type LobbyCommand =
   | { type: 'updateBot'; seatId: string; difficulty: string }
   | { type: 'removeBot'; seatId: string }
   | { type: 'setRole'; role: 'player' | 'spectator' }
-  | { type: 'start' | 'leaveRoom' }
+  | { type: 'start'; bots?: { type?: string; name?: string; difficulty?: string }[] }
+  | { type: 'rename'; name: string }
+  | { type: 'leaveRoom' }
+
+export type ClientMessage =
+  | LobbyCommand
+  | { type: 'restart' | 'endGame' }
+  | { type: 'action'; action: GameAction }
+
+export type ServerMessage =
+  | { type: 'created'; code: string }
+  | { type: 'me'; token: string; spectator?: boolean }
+  | { type: 'joined'; code: string; room: PublicRoom }
+  | { type: 'room'; room: PublicRoom }
+  | { type: 'left'; reason?: string }
+  | { type: 'state'; state: GameSnapshot }
+  | ({ type: 'bot-progress' } & BotProgress)
+  | { type: 'error'; msg: string }
+
+export type ConnectionStatus = 'idle' | 'connecting' | 'connected' | 'disconnected' | 'rejected'
 
 export interface GameAdapter {
-  resume(): void
   create(nickname: string, mode: Mode): void
   join(nickname: string, code: string, password: string, watch: boolean): void
   canResume(code: string): boolean
-  send(command: LobbyCommand): boolean
+  send(command: ClientMessage): boolean
   copyLink(): void
   toast(message: string): void
 }
 
 export interface LobbyAdapter {
-  showRoom(room: PublicRoom): void
   focusPassword(): void
   catalogReady: Promise<boolean>
   profile(id: string | null): BotProfile | undefined

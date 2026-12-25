@@ -1,9 +1,9 @@
 import { ref, shallowRef } from 'vue'
-import type { BotCatalog, BotProfile, GameAdapter, MapSize, PublicRoom, RoomListing } from '../types/protocol'
+import type { BotCatalog, BotProfile, GameAdapter, MapSize, RoomListing } from '../types/protocol'
 
 export const game = shallowRef<GameAdapter>()
 export const startupError = ref(false)
-export const room = shallowRef<PublicRoom>()
+export { room } from './game'
 export const rooms = shallowRef<RoomListing[]>([])
 export const listStatus = ref<'loading' | 'ready' | 'error'>('loading')
 
