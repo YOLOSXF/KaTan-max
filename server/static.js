@@ -1,4 +1,5 @@
 // Static delivery for both compiled Vue assets and Node SEA embedded assets.
+import { existsSync } from 'node:fs';
 import { readFile, realpath, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
@@ -26,6 +27,13 @@ function acceptsGzip(value = '') {
   });
   const explicit = encodings.find(([name]) => name === 'gzip');
   return (explicit || encodings.find(([name]) => name === '*'))?.[1] > 0;
+}
+
+export function selectStaticRoot(base, isSea) {
+  // A neighbouring source build must never shadow SEA overrides or embedded files.
+  const compiled = path.resolve(base, 'dist/client');
+  if (!isSea && existsSync(path.join(compiled, 'index.html'))) return compiled;
+  return path.resolve(base, 'public');
 }
 
 export function createStaticHandler({ root, embeddedAssets = {} }) {

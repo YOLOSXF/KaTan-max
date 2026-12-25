@@ -6,7 +6,7 @@ import { mkdtemp, mkdir, writeFile, symlink, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { gunzipSync } from 'node:zlib';
-import { createStaticHandler } from '../server/static.js';
+import { createStaticHandler, selectStaticRoot } from '../server/static.js';
 
 async function fixture(t) {
   const dir = await mkdtemp(path.join(tmpdir(), 'katan-static-'));
@@ -86,4 +86,18 @@ test('SEA falls back to embedded frontend assets while disk overrides take prece
   await writeFile(path.join(root, 'fallback.css'), 'body { color: blue; }');
   const disk = await request('/fallback.css');
   assert.match(disk.body.toString(), /blue/);
+});
+
+test('SEA always uses adjacent public overrides while source mode prefers the compiled client', async t => {
+  const base = await mkdtemp(path.join(tmpdir(), 'katan-roots-'));
+  t.after(() => rm(base, { recursive: true, force: true }));
+  const compiled = path.join(base, 'dist/client');
+  const overrides = path.join(base, 'public');
+  await mkdir(compiled, { recursive: true });
+  await writeFile(path.join(compiled, 'index.html'), 'unrelated source build');
+  assert.equal(selectStaticRoot(base, true), overrides, 'missing override directory permits embedded fallback');
+  await mkdir(overrides);
+  await writeFile(path.join(overrides, 'index.html'), 'SEA override');
+  assert.equal(selectStaticRoot(base, true), overrides);
+  assert.equal(selectStaticRoot(base, false), compiled);
 });
