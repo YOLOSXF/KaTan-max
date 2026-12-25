@@ -135,6 +135,48 @@ for (const reason of [4001, '房间密码错误', '房间不存在或已解散',
   assert.equal(sockets.length, 2)
 })
 
+for (const admission of [
+  { type: 'me', token: 'player' },
+  { type: 'joined', code: 'ABCD', room: { code: 'ABCD', viewerKind: 'human', started: false, settings: {}, players: [] } },
+]) test('operation errors after ' + admission.type + ' preserve retry, and a new attempt can be rejected', () => {
+  const { session, sockets, messages, statuses, retry, wake, timers } = setup()
+  session.start()
+  const [socket] = sockets
+  socket.connect()
+  socket.message(admission)
+  for (const msg of ['AI 席位不存在', '房间已满，请等待空闲席位']) {
+    const error = { type: 'error', msg }
+    socket.message(error)
+    assert.deepEqual(messages.at(-1), error)
+    assert.equal(statuses.at(-1), 'connected')
+  }
+  const staleMessage = socket.onmessage
+  socket.close(1006)
+  assert.equal(retry(), 1500)
+
+  const resumed = sockets[1]
+  resumed.connect()
+  staleMessage({ data: JSON.stringify(admission) })
+  resumed.message({ type: 'error', msg: '房间密码错误' })
+  assert.equal(statuses.at(-1), 'rejected')
+  resumed.close(1006)
+  wake()
+  assert.equal(timers.size, 0)
+  assert.equal(sockets.length, 2)
+})
+
+test('seat replacement remains terminal after admission', () => {
+  const { session, sockets, notices, timers, wake } = setup()
+  session.start()
+  sockets[0].connect()
+  sockets[0].message({ type: 'me', token: 'player' })
+  sockets[0].close(4001)
+  wake()
+  assert.deepEqual(notices, ['此席位已在另一个页面打开'])
+  assert.equal(timers.size, 0)
+  assert.equal(sockets.length, 1)
+})
+
 test('role change moves only the matching token, leave removes only this seat and never retries', () => {
   const { session, store, sockets, navigation, timers, wake } = setup()
   session.start()
@@ -170,6 +212,24 @@ test('malformed frames cannot reach the game or poison a later valid frame', () 
   socket.message({ type: 'state', state: serialize(game, null) })
   assert.equal(messages.at(-1).state.id, game.id)
   assert.equal(messages.at(-1).state.players[0].res, null)
+})
+
+for (const field of ['longest', 'army']) test('a malformed ' + field + ' is rejected between valid game snapshots', () => {
+  const { session, sockets, messages, notices } = setup()
+  session.start()
+  const [socket] = sockets
+  socket.connect()
+  const game = createGame({ playerNames: ['one', 'two'], targetVP: 10, mapSize: 'small', startBonus: 'none' })
+  const state = serialize(game, null)
+  const malformed = { ...state }
+  delete malformed[field]
+
+  socket.message({ type: 'state', state })
+  socket.message({ type: 'state', state: malformed })
+  socket.message({ type: 'state', state })
+  assert.equal(messages.length, 2)
+  assert.ok(messages.every(message => message.state.id === game.id && message.state[field]))
+  assert.deepEqual(notices, ['收到无效服务器消息'])
 })
 
 test('create room sends mode only, then navigates to the server-issued code', () => {
