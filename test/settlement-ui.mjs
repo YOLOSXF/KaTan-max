@@ -79,6 +79,16 @@ const finished = finishedGame();
 const playerState = serialize(finished, finished.players[1].id);
 const spectatorState = serialize(finished, null);
 const liveState = serialize(createGame(gameSettings()), null);
+const resultRoom = {
+  code: 'TEST', isHost: true, mode: 'multiplayer', started: true, locked: false,
+  rosterVersion: 1, viewerKind: 'human', viewerSeatId: playerState.players[1].id,
+  spectatorCount: 0,
+  settings: { ...playerState.settings, withBots: true, botCount: 3, botDifficulty: 'medium' },
+  players: playerState.players.map((player, index) => ({
+    seatId: player.id, name: player.name, kind: player.kind, difficulty: player.difficulty,
+    isHost: index === 1, connected: true,
+  })),
+};
 
 const server = spawn(process.execPath, ['server.js'], {
   env: { ...process.env, PORT: String(port), CATAN_AI_BASE_URL: '', CATAN_AI_MODEL: '', CATAN_AI_KEY: '' },
@@ -158,7 +168,7 @@ try {
   await until("document.readyState==='complete' && typeof render==='function' && typeof S!=='undefined'");
   await run('botCatalogReady');
 
-  await run(`currentRoom={code:'TEST',isHost:true,mode:'multiplayer'};roomCode='TEST';S=${JSON.stringify(playerState)};showGame();render();`);
+  await run(`currentRoom=${JSON.stringify(resultRoom)};S=${JSON.stringify(playerState)};showGame();render();`);
   await until("!$('#result').hidden && document.activeElement?.id==='resultSheet'");
   await until("$('.result-panel-art').complete && $('.result-panel-art').naturalWidth===1122 && $('.result-panel-art').naturalHeight===1402");
   assert.equal(await run("fetch('/assets/ui/settlement-panel.webp').then(r=>r.headers.get('content-type'))"), 'image/webp', 'the settlement panel artwork is served as WebP');
