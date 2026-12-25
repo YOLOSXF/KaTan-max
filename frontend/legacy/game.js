@@ -222,12 +222,9 @@ function connect(code, password = '', mode = 'multiplayer') {
     reconnectTimer = setTimeout(() => { reconnectTimer = null; connect(roomCode); }, delay);
   };
 }
-window.addEventListener('online', () => {
-  if (roomCode && (!ws || ws.readyState !== WebSocket.OPEN) && !reconnectTimer) connect(roomCode);
-});
-document.addEventListener('visibilitychange', () => {
-  if (!document.hidden && roomCode && (!ws || ws.readyState !== WebSocket.OPEN) && !reconnectTimer) connect(roomCode);
-});
+function reconnectIfClosed() {
+  if (retryAllowed && roomCode && name && !reconnectTimer && ws?.readyState === WebSocket.CLOSED) connect(roomCode);
+}
 /* ---------- Vue 大厅与对局共用的连接 ---------- */
 function showRoom(r) {
   currentRoom = r;
@@ -274,14 +271,6 @@ function showGame() {
   $('#game').hidden = false;
   $('#hRoom').textContent = roomCode;
 }
-let lastViewportWidth = window.innerWidth;
-function resetBoardView() {
-  if (window.innerWidth !== lastViewportWidth) { needResizeFit = true; lastViewportWidth = window.innerWidth; }
-  hoverTarget = null;
-  if (S) requestAnimationFrame(drawBoard);
-}
-window.addEventListener('resize', resetBoardView);
-window.addEventListener('orientationchange', () => { needResizeFit = true; resetBoardView(); });
 function me() { return S && S.viewer >= 0 ? S.players[S.viewer] : null; }
 
 let clockReceivedAt = performance.now();
@@ -1755,9 +1744,14 @@ window.closeModal = closeModal;
 /* The Vue entry point calls resume only after board.js has initialized. */
 window.katanGame = {
   resume() {
-    if (!roomCode) return;
-    myToken = localStorage.getItem(tokenKey(roomCode));
-    if (name) connect(roomCode);
+    if (roomCode) {
+      myToken = localStorage.getItem(tokenKey(roomCode));
+      if (name) connect(roomCode);
+    }
+    // A tab becoming visible while board.js is downloading must not join
+    // without a saved token or bypass the nickname form on a fresh invite.
+    window.addEventListener('online', reconnectIfClosed);
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) reconnectIfClosed(); });
   },
   create(nickname, mode) {
     name = nickname;

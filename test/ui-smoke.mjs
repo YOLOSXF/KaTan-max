@@ -6,6 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import assert from 'node:assert/strict';
 import WebSocket from 'ws';
+import {checkDelayedBoardStartup} from './frontend-startup-ui.mjs';
 import {createGame,serialize,playerAct,legalSetup} from '../game/engine.js';
 import {ruleBotAction} from '../bot.js';
 const chromeBin=process.env.CHROME_BIN || ['/Applications/Google Chrome.app/Contents/MacOS/Google Chrome','/usr/bin/google-chrome','/usr/bin/chromium'].find(p=>fs.existsSync(p));
@@ -54,6 +55,7 @@ try{
   await until("document.querySelector('#nameInput')");await screenshot('lobby-desktop');await viewport(390,844,true);await screenshot('lobby-mobile');await viewport(1440,960);
   await run("$('#nameInput').value='海岸旅人';$('#nameInput').dispatchEvent(new Event('input'));$('#createBtn').click()");
   await until("document.querySelector('#roomView')&&!$('#roomView').hidden");
+  await checkDelayedBoardStartup({call, run, until, socket});
   // A stale server must not silently pretend to accept the new roster controls.
   await run("window._modernRoom=currentRoom;showRoom({...currentRoom,rosterVersion:undefined})");
   assert.equal(await run("$('#addBotBtn').getAttribute('aria-disabled')"),'true');

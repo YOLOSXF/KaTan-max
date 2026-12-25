@@ -601,6 +601,14 @@ function drawBoard() {
   }
 }
 let needResizeFit = false;
+let lastViewportWidth = window.innerWidth;
+function resetBoardView() {
+  if (window.innerWidth !== lastViewportWidth) { needResizeFit = true; lastViewportWidth = window.innerWidth; }
+  hoverTarget = null;
+  if (S) requestAnimationFrame(drawBoard);
+}
+window.addEventListener('resize', resetBoardView);
+window.addEventListener('orientationchange', () => { needResizeFit = true; resetBoardView(); });
 new ResizeObserver(() => { if (S) drawBoard(); }).observe($('#boardwrap'));
 
 /* 高亮存在时的脉动动画 */
