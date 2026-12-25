@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"/>
+<meta name="theme-color" content="#174e50"/>
+<title>KatanPro · 一起开拓这座岛</title>
+<link rel="icon" href="/assets/wood.svg" type="image/svg+xml"/>
+</head>
+<body>
+<div id="lobby" class="screen"></div>
+<div id="game" class="screen" hidden>
+  <header class="game-header">
+    <div class="brand game-brand"><span class="brand-mark">⬡</span><span>KatanPro<small>OPEN SOURCE</small></span><b id="hRoom"></b></div>
+    <div id="turnBanner" class="turn"></div>
+    <button id="endGameBtn" class="btn tiny" type="button" hidden>结束对局</button>
+    <div class="hright"><span id="connectionStatus" class="connection-status" title="连接状态">已连接</span><button id="statsBtn" class="btn tiny" aria-label="骰子统计">统计</button><button id="helpBtn" class="btn tiny" aria-label="玩法说明">玩法</button><button id="shareBtn" class="btn tiny">邀请 ↗</button><a class="text-btn lobby-link" href="/" title="返回大厅">大厅</a></div>
+  </header>
+  <main>
+    <section id="boardwrap" aria-label="游戏棋盘">
+      <div class="board-caption"><span class="eyebrow">THE ISLAND</span><span id="boardSubtitle">每一次选择，都让岛屿不同。</span><time id="gameDuration" aria-label="游戏时长">00:00:00</time></div>
+      <canvas id="board" aria-label="点击高亮交点或道路建造；可缩放和拖动"></canvas>
+      <div id="hint" role="status"></div>
+      <div id="boardTools" aria-label="棋盘缩放"><button id="zoomOut" type="button" title="缩小棋盘" aria-label="缩小棋盘">−</button><button id="zoomFit" type="button" title="显示全岛">全岛</button><button id="zoomIn" type="button" title="放大棋盘" aria-label="放大棋盘">＋</button></div>
+      <div id="diceView" class="diceview" aria-live="polite" aria-atomic="true" data-phase="idle"></div>
+      <div id="buildConfirm" hidden></div>
+    </section>
+    <aside id="side"><div class="side-heading"><span class="eyebrow">开拓者</span><span id="gameGoal"></span></div><div id="playerCards"></div><div id="badgeBar" class="badges"></div><div id="bankBar" class="bankbar"></div><div id="diceStats" class="stats" hidden></div><div class="logbox"><div class="logtitle"><strong>岛上动态</strong><span id="deckLeft"></span></div><div id="botProgress" role="status" aria-live="polite" hidden></div><div id="log" role="log" aria-label="游戏日志"></div></div></aside>
+  </main>
+  <section id="handTray" class="hand-tray" aria-label="我的资源手牌"></section>
+  <footer id="actionbar"></footer>
+  <div id="diceStage" class="dice-stage" hidden aria-hidden="true"><div id="diceStageCard" class="dice-stage-card" data-phase="rolling"></div></div>
+  <button id="mobileInfoBtn" class="mobile-info-btn" aria-expanded="false" aria-controls="side">玩家与动态 ↑</button>
+</div>
+<section id="result" class="result-screen" hidden>
+  <div class="result-sheet" id="resultSheet" role="dialog" aria-modal="true" aria-labelledby="resultScreenTitle" tabindex="-1">
+    <div class="result-stage">
+      <div class="result-panel">
+        <img class="result-panel-art" src="/assets/ui/settlement-panel.webp" width="1122" height="1402" alt="" draggable="false" decoding="async"/>
+        <header class="result-heading">
+          <h1 id="resultScreenTitle">本局结算</h1>
+        </header>
+        <section id="resultHero" class="result-hero" aria-label="本局冠军"></section>
+        <section id="resultPersonal" class="result-personal" aria-label="你的成绩或观战状态"></section>
+        <section class="result-rank-section" aria-labelledby="resultRankTitle">
+          <div class="result-rank-head">
+            <h2 id="resultRankTitle">本局排行榜</h2>
+            <span class="result-rank-help">点击玩家查看得分明细</span>
+          </div>
+          <p class="result-rank-note">冠军按获胜规则确定；其余玩家按最终分数排列，同分并列。</p>
+          <div id="resultRanking" class="result-ranking"></div>
+        </section>
+      </div>
+    </div>
+    <footer class="result-actions">
+      <div class="result-actions-inner">
+        <div class="result-actions-start">
+          <a class="result-lobby" href="/">返回大厅</a>
+          <span id="resultMeta" class="result-meta"></span>
+        </div>
+        <div id="resultActions" class="result-action-buttons"></div>
+      </div>
+    </footer>
+  </div>
+</section>
+<div id="modal" hidden><div class="modal-card" id="modalCard" role="dialog" aria-modal="true" aria-label="游戏操作" tabindex="-1"></div></div>
+<div id="offerDialog" hidden><div id="offerDialogTimer" class="turn-timer turn-timer--dialog" data-turn-timer role="timer" aria-live="off" hidden></div><div id="offerDialogCard" class="trade-proposal-card" role="dialog" aria-modal="true" aria-labelledby="offerDialogTitle" tabindex="-1"></div></div>
+<div id="offerBar" hidden role="status"></div><div id="buildCardPreview" class="build-card-preview" aria-hidden="true"><img alt="" draggable="false"/><div class="build-card-note"></div></div><div id="toasts" aria-live="polite"></div><div id="productionAnnounce" class="sr-only" aria-live="polite" aria-atomic="true"></div>
+<script type="module" src="/frontend/main.ts"></script>
+</body>
+</html>
