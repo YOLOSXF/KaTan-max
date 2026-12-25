@@ -1,126 +1,97 @@
-# 部署到 Linux 服务器的 0.0.0.0:52001
+# KaTan-Max 单服务部署
 
-以下以有 SSH 权限、使用 systemd 的 Linux 服务器为例。把 `DEPLOY_USER@SERVER_IP` 换成实际 SSH 用户和公网 IP。服务器先安装 Node.js 22 或更新版本与 npm；可先运行 `node --version`、`npm --version` 确认。
+生产只启动一个 Node.js + ws 服务，同时提供 `dist/client/` 编译页面、HTTP API 和 WebSocket。不需要运行 Vite 开发服务，不需要数据库。
 
-## 1. 建目录并传文件
+## 推荐：最小运行目录
 
-在**新服务器**上运行：
+在开发机或 CI（安装 Node.js >=22.12，推荐 24）执行：
 
 ```bash
-sudo mkdir -p /opt/catan
-sudo chown "$(id -un):$(id -gn)" /opt/catan
+npm ci
+npm run release
 ```
 
-在**这台开发电脑**上运行：
+得到 `dist/katanpro-release/`，包含服务端、规则、AI、编译后的前端、锁定依赖清单、许可和 `.env.example`。设计素材 `ui/`、测试、构建工具代码和真实 `.env` 不进入发布目录。
+
+将该目录传输到目标服务器，例如 `/opt/katanpro`。目标机准备 Node.js >=22，然后执行：
 
 ```bash
-cd /path/to/KatanPro
-tar --exclude=node_modules --exclude=artifacts --exclude=ai.config.local.js --exclude=REVIEW.md --exclude=.env --exclude=.git -czf /tmp/catan-release.tgz .
-scp /tmp/catan-release.tgz DEPLOY_USER@SERVER_IP:/tmp/
-scp .env DEPLOY_USER@SERVER_IP:/opt/catan/
-```
-
-`.env` 包含 AI 服务密钥，源码包已排除它；单独通过 SSH 传输。若本地还没有 `.env`，先复制 `.env.example` 并填写配置。在**新服务器**继续：
-
-```bash
-tar -xzf /tmp/catan-release.tgz -C /opt/catan
-chmod 600 /opt/catan/.env
-cd /opt/catan
+cd /opt/katanpro
 npm ci --omit=dev
-```
-
-项目由 `server.js` 同时提供页面与 WebSocket，毋须单独构建前端。AI 配置在服务端默认读取，网页无需填写。
-
-## 2. 验证监听地址和端口
-
-在服务器运行：
-
-```bash
-cd /opt/catan
+# 可选 AI 配置：复制 .env.example 为 .env 后填写
+cp .env.example .env
+chmod 600 .env
 HOST=0.0.0.0 PORT=52001 npm start
 ```
 
-保持该终端运行，另开 SSH 终端检查：
+服务器只安装 `ws` 运行依赖；Vue 已打包进前端 JavaScript。修改前端后要在开发机重新构建并发布；生产目录不包含用于现场构建的源码与工具。
 
-```bash
-ss -lntp | grep ':52001'
-curl http://127.0.0.1:52001/api/rooms
-```
+## systemd 常驻服务
 
-应看到 `0.0.0.0:52001`；初次运行时房间列表通常是 `[]`。确认后用 `Ctrl+C` 停掉前台进程，再配置常驻服务。
+将下方 `User` 和 `ExecStart` 中 Node 的绝对路径改成服务器实际值（可用 `command -v node` 查看）：
 
-## 3. 用 systemd 常驻运行
-
-在服务器执行下方命令。它会填入当前 SSH 用户名与 `node` 的实际路径：
-
-```bash
-sudo tee /etc/systemd/system/catan.service >/dev/null <<EOF
+```ini
 [Unit]
-Description=Catan game server
+Description=KaTan-Max game server
 After=network-online.target
 Wants=network-online.target
 
 [Service]
 Type=simple
-User=$(id -un)
-WorkingDirectory=/opt/catan
+User=YOUR_DEPLOY_USER
+WorkingDirectory=/opt/katanpro
 Environment=NODE_ENV=production
-Environment=HOST=0.0.0.0
+Environment=HOST=127.0.0.1
 Environment=PORT=52001
-ExecStart=$(command -v node) /opt/catan/server.js
+ExecStart=/usr/bin/node /opt/katanpro/server.js
 Restart=on-failure
 RestartSec=3
 
 [Install]
 WantedBy=multi-user.target
-EOF
+```
+
+保存为 `/etc/systemd/system/katanpro.service` 后执行：
+
+```bash
 sudo systemctl daemon-reload
-sudo systemctl enable --now catan
-sudo systemctl status catan --no-pager
+sudo systemctl enable --now katanpro
+sudo journalctl -u katanpro -f
 ```
 
-看日志：`sudo journalctl -u catan -f`。更新代码后重新传输、运行 `npm ci --omit=dev`，再执行 `sudo systemctl restart catan`。
+公网访问建议使用支持 WebSocket 的 HTTPS 反向代理，页面、`/api/*`、`/ws` 都代理到同一个端口。页面在 HTTPS 下自动使用 `wss://`。如果直接暴露 HTTP 端口，应将 `HOST` 改为 `0.0.0.0` 并在服务器防火墙与云安全组放行相应 TCP 端口。
 
-## 4. 开放外部访问
+房间与对局仍在内存中，重启会清空进行中的游戏。此轮重构保持原有规则与该存储行为。
 
-在云平台的安全组或防火墙中放行入站 **TCP 52001**。如果服务器使用 UFW，还需运行：
+## 可选：单文件可执行程序
 
-```bash
-sudo ufw allow 52001/tcp
-```
-
-然后在手机或另一台电脑打开 `http://SERVER_IP:52001/`。`0.0.0.0` 是服务器监听所有 IPv4 网卡的地址，不是浏览器应访问的地址。房间和对局目前只在内存中，重启服务会清空它们。
-
-## 5. 备选：单文件可执行程序部署
-
-如果不想在服务器安装 Node.js，可以用 `npm run build` 生成自带运行时的单文件可执行程序（Node.js SEA）。产物与构建机的操作系统和 CPU 架构绑定：部署 Linux x64 服务器就需要在 Linux x64 环境（或对应容器）里构建。
-
-在**构建机**上运行（以 Linux x64 为例，macOS 产物名为 `katanpro-darwin-arm64`）：
+在与目标平台、CPU 架构相同的构建机上执行：
 
 ```bash
-cd /path/to/KatanPro
 npm ci
-npm run build   # 产物：dist/katanpro-linux-x64
-scp dist/katanpro-linux-x64 DEPLOY_USER@SERVER_IP:/opt/katanpro/
-scp .env DEPLOY_USER@SERVER_IP:/opt/katanpro/
+npm run build
 ```
 
-在**服务器**上：
+输出 `dist/katanpro-<platform>-<arch>`，例如 `dist/katanpro-linux-x64`。类型检查和前端构建先执行；SEA 仅清理 `dist/sea/` 工作目录，不删除 `dist/client/`。
+
+将二进制及可选 `.env` 放在目标服务器同一目录：
 
 ```bash
-sudo mkdir -p /opt/katanpro && sudo chown "$(id -un):$(id -gn)" /opt/katanpro
-chmod +x /opt/katanpro/katanpro-linux-x64
-chmod 600 /opt/katanpro/.env
-HOST=0.0.0.0 PORT=52001 /opt/katanpro/katanpro-linux-x64
+chmod +x katanpro-linux-x64
+HOST=0.0.0.0 PORT=52001 ./katanpro-linux-x64
 ```
 
-前端资源已内嵌在可执行文件中，无需传输 `public/`；如需临时覆盖前端，把 `public/` 目录放到可执行文件旁边即可（磁盘优先）。`.env` 从可执行文件所在目录读取。
+单文件包含完整 Node 运行时，因此通常比最小源码运行包大。前端已内嵌，不需要外置目录；如需覆盖资源，在二进制旁放 `public/`，路径与 `dist/client/` 内一致（包括带 hash 的文件名），磁盘文件优先。发布时应整体更新，避免混用旧 HTML 和新脚本。
 
-systemd 服务只需把上文单元文件中的 `ExecStart` 换成可执行文件路径，并删除 `WorkingDirectory` 以外的 Node 相关配置：
+## 验证发布结果
 
-```ini
-ExecStart=/opt/katanpro/katanpro-linux-x64
+在项目根目录执行（路径按当前平台替换）：
+
+```bash
+node scripts/smoke-deployment.mjs sea dist/katanpro-linux-x64
+npm run release
+npm ci --omit=dev --prefix dist/katanpro-release
+node scripts/smoke-deployment.mjs release dist/katanpro-release
 ```
 
-更新版本 = 重新构建并替换二进制，再 `sudo systemctl restart catan`。
-
+冒烟检查会启动临时本地服务，验证 Vue 入口、过渡脚本、地形资源、房间 API 与 WebSocket，不请求真实模型。

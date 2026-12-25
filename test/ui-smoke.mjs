@@ -41,7 +41,7 @@ try{
   const touch=(type,touchPoints)=>call('Input.dispatchTouchEvent',{type,touchPoints});
   const tap=async(x,y)=>{await touch('touchStart',[{x,y,id:1}]);await touch('touchEnd',[]);await pause(60);};
   const tapElement=async selector=>{const pos=await run(`(()=>{const e=document.querySelector(${JSON.stringify(selector)});e.scrollIntoView({block:'nearest'});const r=e.getBoundingClientRect();return [r.x+r.width/2,r.y+r.height/2]})()`);await tap(...pos);};
-  await call('Page.enable');await call('Runtime.enable');await viewport(1440,960);
+  await call('Page.enable');await call('Runtime.enable');await call('Page.navigate',{url:origin});await viewport(1440,960);
   await until("typeof terrainImages!=='undefined'&&Object.keys(terrainImages).length===6&&Object.values(terrainImages).every(i=>i.complete&&i.naturalWidth===444&&i.naturalHeight===512)");
   assert.equal(await run("fetch('/assets/terrain/wood.webp').then(r=>r.headers.get('content-type'))"),'image/webp','terrain art is served with image/webp');
   await until("typeof oceanImage!=='undefined'&&oceanImage.complete&&oceanImage.naturalWidth===676&&oceanImage.naturalHeight===488");
@@ -52,10 +52,30 @@ try{
   await until("Object.entries(resourceImages).filter(([r])=>r!=='desert').every(([,i])=>i.complete&&i.naturalWidth===256&&i.naturalHeight===256)");
   assert.equal(await run("fetch('/assets/resources/wood.webp').then(r=>r.headers.get('content-type'))"),'image/webp','resource art is served with image/webp');
   await until("[...document.querySelectorAll('.art-hex img')].every(i=>i.complete&&i.naturalWidth===256&&i.src.includes('/assets/resources/'))");
-  await until("document.querySelector('#nameInput')");await screenshot('lobby-desktop');await viewport(390,844,true);await screenshot('lobby-mobile');await viewport(1440,960);
+  await until("document.querySelector('#nameInput')");
+  assert.equal(await run("$('#lobby').hasAttribute('data-v-app')"),true,'Vue owns the migrated lobby');
+  await run("$('#nameInput').value='迁移访客';$('#nameInput').dispatchEvent(new Event('input'))");
+  assert.equal(await run("localStorage.getItem('catan_name')"),'迁移访客','Vue persists nickname edits');
+  await call('Page.reload');
+  await until("typeof terrainImages!=='undefined'&&$('#nameInput')?.value==='迁移访客'");
+  await run("new Promise((resolve,reject)=>{const s=new WebSocket((location.protocol==='https:'?'wss':'ws')+'://'+location.host+'/ws');s.onerror=reject;s.onmessage=e=>{window.__listedCode=JSON.parse(e.data).code;s.close();resolve()}})");
+  await run("$('#refreshRooms').click()");
+  await until("$('#roomList').textContent.includes(window.__listedCode)");
+  assert.match(await run("$('#roomCount').textContent"),/个/,'Vue refresh shows the actual room count');
+  await screenshot('lobby-desktop');await viewport(390,844,true);await screenshot('lobby-mobile');await viewport(1440,960);
   await run("$('#nameInput').value='海岸旅人';$('#nameInput').dispatchEvent(new Event('input'));$('#createBtn').click()");
   await until("document.querySelector('#roomView')&&!$('#roomView').hidden");
   await checkDelayedBoardStartup({call, run, until, socket});
+  for(const [id,value,key] of [['setVP','12','targetVP'],['setBonus','random1','startBonus']]) {
+    await run(`$('#${id}').value='${value}';$('#${id}').dispatchEvent(new Event('change'))`);
+    await until(`String(currentRoom.settings.${key})==='${value}'`);
+    assert.equal(await run(`$('#${id}').value`),value,'Vue settings reflect authoritative room state');
+  }
+  await run("$('#setPassword').value='vue-room-secret';$('#setPassword').dispatchEvent(new Event('change'))");
+  await until('currentRoom.locked===true');
+  assert.equal(await run("JSON.stringify(currentRoom).includes('vue-room-secret')"),false,'public room snapshots omit passwords');
+  await run("$('#setVP').value='10';$('#setVP').dispatchEvent(new Event('change'));$('#setBonus').value='none';$('#setBonus').dispatchEvent(new Event('change'));$('#setPassword').value='';$('#setPassword').dispatchEvent(new Event('change'))");
+  await until("currentRoom.settings.targetVP===10&&currentRoom.settings.startBonus==='none'&&!currentRoom.locked");
   // A stale server must not silently pretend to accept the new roster controls.
   await run("window._modernRoom=currentRoom;showRoom({...currentRoom,rosterVersion:undefined})");
   assert.equal(await run("$('#addBotBtn').getAttribute('aria-disabled')"),'true');

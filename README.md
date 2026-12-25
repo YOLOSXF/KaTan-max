@@ -1,10 +1,9 @@
 <div align="center">
 
-# KatanPro
+# KaTan-Max
 
 **开源的浏览器联机经营棋游戏 —— 开拓、交易、建造，与朋友（或 AI）一起争夺岛屿霸权。**
 
-[![CI](https://github.com/xhd0728/KatanPro/actions/workflows/ci.yml/badge.svg)](https://github.com/xhd0728/KatanPro/actions/workflows/ci.yml)
 [![License: AGPL-3.0](https://img.shields.io/badge/License-AGPL--3.0-blue.svg)](LICENSE)
 [![Node.js](https://img.shields.io/badge/Node.js-%E2%89%A522-brightgreen)](https://nodejs.org)
 [![Dependencies](https://img.shields.io/badge/dependencies-1-lightgrey)](package.json)
@@ -17,7 +16,7 @@
 
 ---
 
-KatanPro 是一个零构建、单依赖的联机经营棋游戏，包含服务端与浏览器前端。掷骰产出资源，交易与谈判换取所需，把村庄升级为城市；率先达到目标分数者获胜。支持 2–8 人房间、可加入对局的机器人、大模型驱动的 AI 对手，以及从 19 格到 73 格的多种地图。
+KaTan-Max 是 KatanPro 的轻量渐进式重构版本：Vue 3 + TypeScript 管理大厅、房间设置和席位，复用原有对局界面、Canvas 棋盘和服务端规则。Vite 只负责开发与构建，生产仍是一个 Node.js + ws 服务，后端运行时仅依赖 ws。掷骰产出资源，交易与谈判换取所需，把村庄升级为城市；率先达到目标分数者获胜。支持 2–8 人房间、可加入对局的机器人、大模型驱动的 AI 对手，以及从 19 格到 73 格的多种地图。
 
 <table>
   <tr>
@@ -39,7 +38,7 @@ KatanPro 是一个零构建、单依赖的联机经营棋游戏，包含服务�
 - **完整基础规则**：正倒序初始摆放、7 点强盗与抢牌、多资源双向交易、港口 3:1／2:1、发展卡、最长路
 - **移动端友好**：双指缩放、拖动、点选建造两段式确认，竖屏／横屏自适应
 - **工程健全**：规则引擎服务端权威、加密随机；单元测试 + 完整对局模拟 + 无头浏览器回归，全部在 CI 中运行
-- **极简技术栈**：Node.js 原生实现，运行时仅依赖 [`ws`](https://www.npmjs.com/package/ws)，无框架、无构建步骤
+- **轻量单服务**：Vue 3 + TypeScript + Vite 前端，Node.js 原生 HTTP / WebSocket 后端；编译产物与联机接口由同一个进程提供，服务器无需安装前端工具链。
 
 > **当前限制**：房间与对局只保存在内存中，服务重启会清空进行中的游戏；5–8 人模式使用普通轮流回合，未实现实体扩展的特殊建造阶段；界面目前仅提供中文。
 
@@ -47,14 +46,15 @@ KatanPro 是一个零构建、单依赖的联机经营棋游戏，包含服务�
 
 ### 环境要求
 
-- Node.js >= 22（需要 `node --test` 与 `loadEnvFile` 支持）
+- 构建/开发：Node.js >= 22.12（推荐 Node.js 24）；Vite 7 要求该版本。
+- 仅运行已发布目录：Node.js >= 22。
 
 ### 运行
 
 ```bash
-git clone https://github.com/xhd0728/KatanPro.git
-cd KatanPro
+cd /path/to/KaTan-Max
 npm ci
+npm run build:client
 npm start
 ```
 
@@ -70,7 +70,7 @@ npm start
 HOST=0.0.0.0 PORT=52001 npm start
 ```
 
-文件传输、systemd 常驻运行、防火墙放行与单文件部署步骤见 [DEPLOY.md](DEPLOY.md)。
+推荐在开发机执行 `npm run release`，只传输 `dist/katanpro-release/`，目标机执行 `npm ci --omit=dev && npm start`。文件传输、systemd、HTTPS 与单文件部署见 [DEPLOY.md](DEPLOY.md)。重构边界与后续迁移说明见 [docs/REFACTOR.md](docs/REFACTOR.md)。
 
 > 注意：房间与对局状态保存在内存中，重启服务会清空进行中的游戏。对公网开放时建议在前面加一层 HTTPS 反向代理（如 Nginx、Caddy）：房间密码通过 WebSocket 连接地址传输，页面在 HTTPS 下会自动改用 `wss://`。
 
@@ -92,10 +92,10 @@ npm run build
 
 要点：
 
-- 前端资源（`public/`）已内嵌进二进制；若可执行文件旁存在 `public/` 目录，磁盘文件优先，便于免重新打包覆盖前端
+- 前端编译产物（`dist/client/`）已内嵌进二进制；若可执行文件旁存在 `public/` 目录，磁盘文件优先，便于免重新打包覆盖前端
 - `.env` 从可执行文件所在目录读取，与源码运行行为一致
 - 产物**与构建机的操作系统和 CPU 架构绑定**（Linux x64、macOS arm64 等需分别在对应环境构建，或用 CI 矩阵交叉产出）
-- 产物约 100 MB（含完整 Node 运行时）；追求更小体积可改用容器镜像方案
+- 二进制包含完整 Node 运行时，大小取决于构建机的 Node 可执行文件；单文件便于分发，追求应用包体积时优先使用最小发布目录。
 
 ## 配置
 
@@ -173,21 +173,40 @@ npm run test:timer-ui # 行动倒计时浏览器回归
 
 ## 项目结构
 
+```text
+frontend/
+  main.ts                  # Vue 启动与过渡脚本按序加载
+  App.vue                  # 大厅布局
+  components/              # Vue 大厅、房间控件、席位
+  state/lobby.ts           # 类型化响应式状态与目录请求
+  types/protocol.ts        # 公开消息与兼容边界类型
+  legacy/game.js           # 过渡期对局界面、动画、WebSocket
+  legacy/board.js          # 复用的 Canvas 棋盘、缩放和触摸
+  style.css                # 保留原样式，后续随组件逐步整理
+index.html                 # Vite 入口及过渡期游戏 DOM
+public/assets/             # 实际运行美术资源
+server.js                  # 现有房间管理与 WebSocket 服务
+server/static.js           # 编译产物、缓存、gzip 和 SEA 资源
+game/                     # 原有权威规则、地图、调度（保持行为）
+bots/                      # 原有 AI 策略及工具
+scripts/build-sea.mjs       # 只打包已构建前端，scratch 位于 dist/sea
+scripts/release.mjs         # 按运行文件清单生成最小发布目录
+dist/client/               # Vue 编译结果（自动生成）
+dist/katanpro-release/      # 可部署目录（自动生成）
 ```
-.
-├── server.js             # HTTP / WebSocket 服务与房间管理
-├── game/
-│   ├── engine.js         # 规则引擎（服务端权威，加密随机）
-│   ├── map-layouts.js    # 地图布局定义
-│   └── bot-scheduling.js # 机器人调度器
-├── bots/profiles.js      # AI 策略注册表
-├── bot.js                # 规则 Bot 与大模型 Bot 实现
-├── config.js             # 环境变量加载
-├── public/               # 前端（原生 JavaScript，无构建步骤）
-├── scripts/build-sea.mjs # 单文件可执行程序打包脚本
-├── docs/images/          # README 截图
-└── test/                 # 单元 / 网络 / 模拟 / 浏览器测试
+
+### 开发与验证
+
+```bash
+npm ci
+npm run typecheck
+npm run build:client
+npm start                  # 生产式单服务，默认 8787
+# 如需热更新，在另一终端运行：
+npm run dev:client         # Vite，/api 和 /ws 代理到 Node
 ```
+
+`PORT` 可设置 Node 端口；启动 Vite 时使用相同的 `PORT` 即可代理到该端口。生产环境不运行 Vite。浏览器测试命令会先构建前端，避免误测旧产物；保留全部规则、网络和触摸测试，并增加静态资源与 Vue 大厅回归。
 
 ## 参与贡献
 
