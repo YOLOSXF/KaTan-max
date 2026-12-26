@@ -256,6 +256,13 @@ try {
   assert.equal(await run("document.activeElement?.id"), 'resultRestart', 'a failed restart restores button focus');
   await run("$('#resultRestart').click()");
   assert.deepEqual(await run('window.__sent'), [{ type: 'restart' }, { type: 'restart' }]);
+  assert.equal(await run("$('#resultRestart').getAttribute('aria-disabled')"), 'true', 'the retried restart is pending before disconnect');
+  await run("$('#resultViewBoard').focus();window.katanPresentation.disconnected();renderResultContent()");
+  assert.equal(await run("$('#resultRestart').getAttribute('aria-disabled')"), 'false', 'disconnect enables retry on the same settlement');
+  assert.equal(await run("document.activeElement?.id"), 'resultRestart', 'disconnect restores restart focus');
+  assert.equal(await run('window.__sent.length'), 2, 'disconnect leaves retry to the host');
+  await run("$('#resultRestart').click()");
+  assert.deepEqual(await run('window.__sent'), [{ type: 'restart' }, { type: 'restart' }, { type: 'restart' }]);
   await run("send=window.__originalSend;delete window.__originalSend;");
   await run("document.activeElement.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true}))");
   await until("$('#result').hidden");
@@ -325,7 +332,7 @@ try {
   console.log(JSON.stringify({
     passed: true,
     featureChecks: [
-      'vue-panel-ownership', 'stable-panel-updates', 'restart-retry', 'private-hand-cleared', 'room-reset',
+      'vue-panel-ownership', 'stable-panel-updates', 'restart-retry', 'restart-disconnect-retry', 'private-hand-cleared', 'room-reset',
       'full-screen-settlement', 'wood-grain-background', 'trophy-emblem', 'centered-typography', 'champion-first-ranking', 'shared-ranks', 'score-breakdown', 'row-details',
       'dismiss-and-reopen', 'escape-focus-return', 'host-restart-pending', 'non-host-waiting', 'spectator-view',
       'mobile-390', 'mobile-320', 'landscape-844x390', 'next-game-close',
