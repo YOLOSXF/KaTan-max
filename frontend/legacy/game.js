@@ -160,6 +160,7 @@ function disconnected() {
   stopDiceMotion(true);
   cancelResourceMotion();
   actionPending = false;
+  window.katanSettlement.restartFailed();
 }
 $('#endGameBtn').onclick = () => {
   if (confirm('结束当前 AI 对局并返回准备房间？')) send({ type: 'endGame' });
