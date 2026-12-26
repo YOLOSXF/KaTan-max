@@ -7,8 +7,7 @@ const HEXC = { wood: '#33513e', brick: '#96523f', sheep: '#6b8a55', wheat: '#b39
 const DEV = { knight: ['骑士', '🛡️'], vp: ['胜利点', '⭐'], road: ['筑路工', '🛤️'], year: ['丰收之年', '🌻'], mono: ['垄断之年', '🏦'] };
 const DICEU = ['', '⚀', '⚁', '⚂', '⚃', '⚄', '⚅'];
 const BANK_SIZE = 29;
-const { playerColor, displayOwnRes, displayTotal } = window.katanBridge;
-const MAP_NAMES = window.katanLobby.mapNames;
+const { playerColor, displayTotal } = window.katanBridge;
 const botCatalogReady = window.katanLobby.catalogReady;
 const EXP = { 2: 2.78, 3: 5.56, 4: 8.33, 5: 11.11, 6: 13.89, 7: 16.67, 8: 13.89, 9: 11.11, 10: 8.33, 11: 5.56, 12: 2.78 };
 const hasBundle = (res, bundle) => RES.every(r => (res?.[r] || 0) >= (bundle?.[r] || 0));
@@ -47,7 +46,6 @@ const PRODUCTION_HOLD_MS = 460, PRODUCTION_FLIGHT_MS = 720, PRODUCTION_MAX_CONCU
 let diceMotion = null, productionFx = null, productionRail = null, productionRailHideTimer = 0;
 const prefersReducedMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 let pickMode = null, hoverTarget = null, modalKind = null;
-let resultOpen = false, resultShownGameId = null, resultExpandedPlayer = null, resultRestartPending = false;
 const BOT_TOOL_LABELS = Object.freeze({ inspectBuilds:'建造位置', inspectResources:'资源缺口',
   evaluateTrade:'交易收益', inspectRobber:'强盗落点', inspectHistory:'近期局势' });
 const BOT_PHASE_LABELS = Object.freeze({ thinking:'分析当前局面', continue:'继续决策', tool:'读取只读工具结果',
@@ -120,7 +118,7 @@ function connectionStatus(text, offline = false) {
 function beforeSnapshot(previous, next) {
   const keepProduction = !!(productionFx && previous && previous.id === next.id && previous.viewer === next.viewer
     && productionFx.gameId === next.id && productionFx.diceWhen === next.dice?.when && next.winner == null);
-  if (!keepProduction) cancelResourceMotion(false);
+  if (!keepProduction) cancelResourceMotion();
   actionPending = false;
   if (previous && (previous.id !== next.id || previous.current !== next.current || next.eventPending)) {
     pendingBuild = null;
@@ -139,10 +137,9 @@ function afterSnapshot(previous, next) {
 }
 function resetGamePresentation() {
   resetDicePresentation();
-  cancelResourceMotion(false);
+  cancelResourceMotion();
   closeModal();
-  hideResultScreen(false);
-  resultShownGameId = null;
+  window.katanSettlement.reset();
 }
 function presentRoom(r) {
   $('#endGameBtn').hidden = !(r.started && r.isHost && r.mode === 'ai-only');
@@ -153,24 +150,16 @@ function presentRoom(r) {
 }
 function presentError(message) {
   actionPending = false;
-  if (resultRestartPending) {
-    resultRestartPending = false;
-    if (resultOpen) { renderResultActions(); $('#resultRestart')?.focus({ preventScroll: true }); }
-  }
+  window.katanSettlement.restartFailed();
   stopDiceMotion(true);
-  cancelResourceMotion(true);
+  cancelResourceMotion();
   toast(message);
 }
 function disconnected() {
   if (S) renderBotProgress();
   stopDiceMotion(true);
-  cancelResourceMotion(true);
+  cancelResourceMotion();
   actionPending = false;
-}
-function difficultyBadge(p) {
-  if (p.kind !== 'bot') return '';
-  const profile = window.katanLobby.profile(p.difficulty);
-  return `<span class="difficulty-badge" data-difficulty="${esc(profile?.id || 'medium')}">${esc(profile?.label || '中')}</span>`;
 }
 $('#endGameBtn').onclick = () => {
   if (confirm('结束当前 AI 对局并返回准备房间？')) send({ type: 'endGame' });
@@ -281,7 +270,7 @@ function render() {
   $('#game').classList.toggle('spectating', spectating);
   if (S.phase !== 'play' || S.viewer !== S.current || (!S.rolled && !S.roadBuildLeft)) pickMode = null;
   else if (pickMode && !S.legal?.[pickMode === 'road' ? 'road' : pickMode]?.length) pickMode = null;
-  renderHeader(); renderSidebar(); renderHand(); renderActionBar(); renderOfferBar(); renderModals(); renderResultScreen(); drawBoard(); renderHint(); renderBuildConfirm(); renderTurnTimer();
+  renderHeader(); renderSidebar(); renderActionBar(); renderOfferBar(); renderModals(); window.katanSettlement.sync(); drawBoard(); renderHint(); renderBuildConfirm(); renderTurnTimer();
 }
 
 function activePlayer() { return S.phase === 'setup' ? S.legal?.setupPlayer ?? S.current : S.current; }
@@ -466,7 +455,7 @@ function syncDiceMotion(previous, next) {
 matchMedia('(prefers-reduced-motion: reduce)').addEventListener?.('change', event => {
   if (!event.matches) return;
   if (diceMotion) stopDiceMotion(true);
-  cancelResourceMotion(true);
+  cancelResourceMotion();
 });
 
 /* ---------- 掷骰产出动效 ---------- */
@@ -507,7 +496,7 @@ function removeProductionRail(immediate = true) {
   const anim = rail.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 260, easing: 'ease-out', fill: 'forwards' });
   anim.finished.catch(() => {}).finally(() => rail.remove());
 }
-function cancelResourceMotion(align = true) {
+function cancelResourceMotion() {
   const fx = productionFx;
   productionFx = null;
   window.katanBridge.clearProduction();
@@ -520,7 +509,6 @@ function cancelResourceMotion(align = true) {
     fx.layer?.remove();
   }
   removeProductionRail(true);
-  if (align && S) { renderHand(); renderPlayerCards(); }
 }
 function buildProductionRail(fx) {
   const railPlayers = new Set();
@@ -613,24 +601,9 @@ function updateProductionArrivalDOM(grant) {
   if (!S) return;
   const i = grant.player, total = displayTotal(i);
   const pcard = document.querySelector(`#playerCards .pcard[data-player-index="${i}"]`);
-  if (pcard) {
-    const handSpan = pcard.querySelector('.pcard-inventory span:first-child');
-    if (handSpan) handSpan.textContent = `手 ${total}`;
-    const detail = pcard.querySelectorAll('.pcard-details span')[2];
-    if (detail) detail.textContent = `手牌 ${total}`;
-    pulseResourceTarget(pcard.querySelector('.avatar'));
-  }
+  pulseResourceTarget(pcard?.querySelector('.avatar'));
   if (i === S.viewer) {
-    const count = displayOwnRes(grant.resource);
-    const card = document.querySelector(`#handTray .hand-card.res-${grant.resource}`);
-    if (card) {
-      const counter = card.querySelector('.hand-count');
-      if (counter) { counter.textContent = String(count); pulseResourceTarget(counter); }
-      card.classList.toggle('empty', !count);
-      card.title = `${CN[grant.resource]} ${count} 张`;
-    }
-    const label = document.querySelector('#handTray .hand-label b');
-    if (label) label.innerHTML = `${total}<small>张手牌</small>`;
+    pulseResourceTarget(document.querySelector(`#handTray .hand-card.res-${grant.resource} .hand-count`));
   }
   const chip = productionRail?.querySelector(`.prod-chip[data-player-index="${i}"]`);
   if (chip) {
@@ -734,7 +707,6 @@ function renderHeader() {
   $('#boardSubtitle').textContent = `${S.map.hexes.length} 块地形 · ${S.map.ports.length} 座港口`;
 }
 function renderSidebar() {
-  renderPlayerCards();
   $('#badgeBar').innerHTML = `<div class="achievement">${icon('road')} 最长道路 · +2<b>${esc(S.longest.name || '等待 5 段连路')}${S.longest.len ? ' · ' + S.longest.len + ' 段' : ''}</b></div><div class="achievement">${icon('knight')} 最大骑士团 · +2<b>${esc(S.army.name || '等待 3 张骑士')}</b></div>`;
   $('#bankBar').innerHTML = `<strong>银行储备 <span> / 每种共 ${BANK_SIZE} 张</span></strong>${RES.map(r => `<span title="${CN[r]}剩余 ${S.bank?.[r] ?? BANK_SIZE} 张">${resourceIcon(r)}${S.bank?.[r] ?? BANK_SIZE}</span>`).join('')}`;
   $('#deckLeft').textContent = `发展卡余 ${S.deckLeft}`;
@@ -751,62 +723,6 @@ function renderSidebar() {
   log.scrollTop = nearTop ? 0 : oldTop + log.scrollHeight - oldHeight;
   renderStats();
 }
-function renderPlayerCards() {
-  const list = $('#playerCards');
-  const gameId = String(S.id);
-  const sameGame = list.dataset.gameId === gameId;
-  if (!sameGame) list.replaceChildren();
-  const current = S.phase === 'over' ? -1 : activePlayer();
-  const active = Number.isInteger(current) && current >= 0 && current < S.players.length ? current : -1;
-  const previousActive = Number(list.dataset.active);
-  const moved = sameGame && previousActive !== active;
-  const motion = moved && !matchMedia('(prefers-reduced-motion: reduce)').matches;
-  // A new actor should be visible even when the viewer scrolled the roster.
-  // This runs before the browser paints, so the FLIP starts from the visible top.
-  if (moved) list.scrollTop = 0;
-  const oldTops = motion ? new Map([...list.children].map(card =>
-    [Number(card.dataset.playerIndex), card.getBoundingClientRect().top])) : null;
-  if (moved) for (const card of list.children) for (const animation of card.getAnimations()) animation.cancel();
-  const cards = new Map([...list.children].map(card => [Number(card.dataset.playerIndex), card]));
-  const seats = S.players.map((_, i) => i);
-  const order = active < 0 ? seats : [active, ...seats.filter(i => i !== active)];
-  order.forEach((i, position) => {
-    const p = S.players[i];
-    const total = displayTotal(i);
-    const card = cards.get(i) || document.createElement('div');
-    card.className = `pcard${i === active ? ' cur' : ''}`;
-    card.dataset.playerIndex = i;
-    card.setAttribute('aria-current', String(i === active));
-    card.style.setProperty('--player-color', playerColor(p.color));
-    card.innerHTML = `<div class="top"><span class="avatar" aria-label="玩家 ${i + 1}" title="玩家 ${i + 1}">${i + 1}</span><span class="player-identity"><span class="nm" title="${esc(p.name)}">${esc(p.name)}${i === S.viewer ? '<small class="you-tag">你</small>' : ''}</span>${difficultyBadge(p)}</span>${i === active ? '<span class="turn-status"><i></i>行动中</span>' : ''}<span class="vp"><b>${p.vp}</b>分</span></div>
-      <div class="pcard-metrics" aria-label="${esc(p.name)}的建筑与行动统计">
-        <div title="村庄"><span>${icon('settlement')}村庄</span><strong>${p.settlements}</strong></div>
-        <div title="城市"><span>${icon('city')}城市</span><strong>${p.cities}</strong></div>
-        <div title="最长连续道路"><span>${icon('road')}道路</span><strong>${p.roadLength ?? p.roads}</strong></div>
-        <div title="仅统计主动打出骑士卡后的成功移动；掷出 7 不计入"><span>${icon('knight')}骑士</span><strong>${p.robberMoves ?? 0}</strong></div>
-      </div>
-      <div class="pcard-inventory"><span title="资源手牌数量">手 ${total}</span><span title="发展卡数量">卡 ${p.devCount}</span>${p.needDiscard ? '<span title="等待弃牌">弃</span>' : ''}</div>
-      <div class="pcard-details"><span>已建道路 ${p.roads}</span><span>骑士出牌 ${p.knightsPlayed || 0}</span><span>手牌 ${total}</span><span>${p.needDiscard ? '待弃牌' : `发展卡 ${p.devCount}`}</span></div>
-      <div class="score-track"><span style="width:${Math.min(100,p.vp/S.settings.targetVP*100)}%"></span></div>`;
-    if (list.children[position] !== card) list.insertBefore(card, list.children[position] || null);
-  });
-  list.dataset.gameId = gameId;
-  list.dataset.active = String(active);
-  if (motion) {
-    for (const card of list.children) {
-      const oldTop = oldTops.get(Number(card.dataset.playerIndex));
-      if (oldTop == null) continue;
-      const dy = oldTop - card.getBoundingClientRect().top;
-      if (Math.abs(dy) > 1) card.animate([
-        { transform: `translateY(${dy}px)` }, { transform: 'translateY(0)' }
-      ], { duration: 580, easing: 'cubic-bezier(.22,1,.36,1)' });
-    }
-    list.querySelector('.pcard.cur')?.animate([
-      { boxShadow: '0 0 0 5px color-mix(in srgb,var(--player-color),transparent 80%)' },
-      { boxShadow: '0 3px 14px color-mix(in srgb,var(--player-color),transparent 84%)' }
-    ], { duration: 850, easing: 'ease-out' });
-  }
-}
 function renderBotProgress() {
   const box = $('#botProgress');
   if (!S || !botProgress || !S.players[botProgress.actor]) { box.hidden = true; box.innerHTML = ''; return; }
@@ -814,26 +730,6 @@ function renderBotProgress() {
   const phase = BOT_PHASE_LABELS[botProgress.phase] || BOT_PHASE_LABELS.thinking;
   box.hidden = false;
   box.innerHTML = `<div class="bot-progress-head"><span class="bot-progress-dot"></span><b style="color:${playerColor(player.color)}">${esc(player.name)} · ${botProgress.actor + 1} 号</b><span>${phase}…</span></div>${botProgress.tools.length ? `<div class="thought-tools">${botProgress.tools.map(tool => `<span>已查 ${BOT_TOOL_LABELS[tool]}</span>`).join('')}</div>` : '<small>正在整理公开局势和自己的短期目标</small>'}`;
-}
-function renderHand() {
-  const m = me();
-  const total = m ? displayTotal(S.viewer) : 0;
-  $('#handTray').innerHTML = m ? `<div class="hand-label"><span class="eyebrow">你的资源</span><b>${total}<small>张手牌</small></b></div>${RES.map(r => { const n = displayOwnRes(r); return `<div class="hand-card res-${r} ${n ? '' : 'empty'}" title="${CN[r]} ${n} 张"><span class="hand-count">${n}</span>${resourceIcon(r)}<span class="hand-card-name">${CN[r]}</span></div>`; }).join('')}<button class="hand-dev" onclick="openCards()" aria-label="查看我的发展卡"><img class="hand-dev-art" src="/assets/ui/dev-card-back.webp" alt="" aria-hidden="true"/><strong>${m.devCount}</strong><span>发展卡</span></button>` : '<span class="waitmsg">你正在观战 · 资源手牌仅对持有者可见</span>';
-}
-for (const dock of [$('#handTray'), $('#actionbar')]) {
-  const items = () => dock.querySelectorAll('.hand-card,.hand-dev,.abtn');
-  const reset = () => items().forEach(item => { item.style.removeProperty('--dock-scale'); item.style.removeProperty('--dock-lift'); });
-  dock.addEventListener('pointermove', e => {
-    if (e.pointerType !== 'mouse' || matchMedia('(prefers-reduced-motion:reduce)').matches) return reset();
-    items().forEach(item => {
-      const box = item.getBoundingClientRect();
-      const proximity = Math.max(0, 1 - Math.abs(e.clientX - box.x - box.width / 2) / 125);
-      item.style.setProperty('--dock-scale', String(1 + proximity * .075));
-      item.style.setProperty('--dock-lift', `${-proximity * 6}px`);
-    });
-  });
-  dock.addEventListener('pointerleave', reset);
-  dock.addEventListener('focusout', reset);
 }
 $('#mobileInfoBtn').onclick = () => {
   const open = $('#game').classList.toggle('info-open');
@@ -875,7 +771,7 @@ function renderActionBar() {
     const winner = S.players[S.winner];
     const host = !!currentRoom?.isHost;
     bar.innerHTML = `<span class="waitmsg">本局冠军 <b style="color:${esc(playerColor(winner.color))}">${esc(winner.name)}</b> · ${winner.vp} 分</span>
-      ${hasFinalResult() ? '<button class="btn" id="resultOpenBtn" type="button" onclick="openResultScreen()">查看本局结算</button>' : ''}
+      ${window.katanSettlement.hasFinalResult() ? '<button class="btn" id="resultOpenBtn" type="button" onclick="openResultScreen()">查看本局结算</button>' : ''}
       ${host ? '<button class="btn primary" type="button" onclick="send({type:\'restart\'})">再来一局 →</button>' : '<span class="waitmsg">等待房主开始下一局</span>'}`;
     return;
   }
@@ -1036,7 +932,7 @@ function renderHint() {
   if(S.phase==='setup' && activePlayer()===S.viewer && S.map.hexes.length>37 && innerWidth<=620) h.textContent+=' · 可双指放大';
 }
 document.addEventListener('keydown', e => {
-  if (resultOpen) { handleResultKeydown(e); return; }
+  if (window.katanSettlement.handleKeydown(e)) return;
   if (e.key === 'Escape') { if (!['discard','steal'].includes(modalKind)) closeModal(); pendingBuild = null; pickMode = null; if (S) render(); }
   if (e.key === 'Tab' && !$('#modal').hidden) {
     const nodes = [...$('#modalCard').querySelectorAll('button:not(:disabled),input:not(:disabled),select:not(:disabled),a[href]')];
@@ -1327,259 +1223,6 @@ window.openTrade = () => {
   };
 };
 
-/* ---------- 本局结算排行榜 ---------- */
-const RESULT_TROPHY_SVG = `
-  <svg class="result-trophy" viewBox="0 0 80 88" aria-hidden="true" focusable="false">
-    <defs>
-      <linearGradient id="rtGold" x1="0" y1="0" x2="1" y2="1">
-        <stop offset="0" stop-color="#fff3b5"/><stop offset=".28" stop-color="#eabf61"/>
-        <stop offset=".58" stop-color="#bc822e"/><stop offset=".82" stop-color="#e0aa4a"/>
-        <stop offset="1" stop-color="#875019"/>
-      </linearGradient>
-      <linearGradient id="rtBowl" x1="0" y1="0" x2="1" y2="0">
-        <stop offset="0" stop-color="#7d4812"/><stop offset=".2" stop-color="#cb9230"/>
-        <stop offset=".45" stop-color="#ffe79c"/><stop offset=".63" stop-color="#efc165"/>
-        <stop offset=".82" stop-color="#b57622"/><stop offset="1" stop-color="#69390d"/>
-      </linearGradient>
-      <linearGradient id="rtLid" x1="0" y1="0" x2="0" y2="1">
-        <stop offset="0" stop-color="#fff5c3"/><stop offset=".55" stop-color="#e5b652"/>
-        <stop offset="1" stop-color="#aa7024"/>
-      </linearGradient>
-      <linearGradient id="rtPedestal" x1="0" y1="0" x2="0" y2="1">
-        <stop offset="0" stop-color="#98602d"/><stop offset="1" stop-color="#46210d"/>
-      </linearGradient>
-    </defs>
-    <g stroke="#4b270c" stroke-linejoin="round" stroke-linecap="round">
-      <g fill="none">
-        <path d="M26 29C14 27 7 35 10 47c3 12 14 14 24 8" stroke-width="6.4"/>
-        <path d="M54 29c12-2 19 6 16 18-3 12-14 14-24 8" stroke-width="6.4"/>
-        <path d="M26 29C14 27 7 35 10 47c3 12 14 14 24 8" stroke="url(#rtGold)" stroke-width="4.2"/>
-        <path d="M54 29c12-2 19 6 16 18-3 12-14 14-24 8" stroke="url(#rtGold)" stroke-width="4.2"/>
-      </g>
-      <path d="M20 25c1 17 8 28 20 36 12-8 19-19 20-36Z" fill="url(#rtBowl)" stroke-width="1.6"/>
-      <ellipse cx="40" cy="25" rx="20" ry="5.6" fill="url(#rtGold)" stroke-width="1.8"/>
-      <ellipse cx="40" cy="22.8" rx="16.1" ry="2.9" fill="url(#rtLid)" stroke="none"/>
-      <g fill="none" stroke="#895319" stroke-width="1.15" opacity=".85" stroke-linecap="round">
-        <path d="M31 37c3 8 15 8 18 0"/>
-        <path d="M32.5 41.5c2 5 13 5 15 0"/>
-        <path d="M35 45.2l2.5-2 2.5 2-2.5 2.1ZM41.5 45.2l2.5-2 2.5 2-2.5 2.1Z" fill="#a66d24" stroke="none"/>
-      </g>
-      <ellipse cx="40" cy="62" rx="7" ry="2.3" fill="url(#rtGold)" stroke-width="1.3"/>
-      <path d="M36.5 61.5h7L42 67h-4Z" fill="url(#rtGold)" stroke-width="1.4"/>
-      <path d="M37.5 67h5l3 4.5h-11Z" fill="url(#rtGold)" stroke-width="1.4"/>
-      <rect x="25" y="71" width="30" height="4.5" rx="2" fill="url(#rtGold)" stroke-width="1.3"/>
-      <path d="M23.5 75.5h33L62 82.5H18Z" fill="url(#rtPedestal)" stroke-width="1.5"/>
-      <rect x="30" y="77" width="20" height="4.6" rx="1.2" fill="url(#rtGold)" stroke="none"/>
-      <path d="M34 79.2h12" stroke="#8d581d" stroke-width=".8" fill="none"/>
-      <rect x="17.5" y="82" width="45" height="4.4" rx="2.2" fill="url(#rtGold)" stroke-width="1.4"/>
-      <path d="M26 31c3 11 8 19 14 25" fill="none" stroke="#fff0b0" stroke-width="1.1" opacity=".68"/>
-    </g>
-  </svg>`;
-
-function hasFinalResult() {
-  const result = S?.result;
-  return !!result && S.phase === 'over' && S.winner != null
-    && Array.isArray(result.ranking) && result.ranking.length === S.players.length
-    && result.ranking[0]?.player === S.winner;
-}
-
-function resultDuration(start, end) {
-  const seconds = Math.max(0, Math.floor(((end ?? start) - start) / 1000));
-  return `${String(Math.floor(seconds / 3600)).padStart(2, '0')}:${String(Math.floor(seconds / 60) % 60).padStart(2, '0')}:${String(seconds % 60).padStart(2, '0')}`;
-}
-
-function resultRankCounts(ranking) {
-  return ranking.reduce((counts, entry) => counts.set(entry.rank, (counts.get(entry.rank) || 0) + 1), new Map());
-}
-
-function resultRankMarkup(entry, tied) {
-  const tag = entry.rank === 1 ? '冠军' : tied ? '并列' : '';
-  return `<span class="result-rank"><span class="result-rank-no">${String(entry.rank).padStart(2, '0')}</span><span class="result-rank-tag">${tag}</span></span>`;
-}
-
-function renderResultBreakdown(entry) {
-  const parts = [['建筑', entry.breakdown.buildings], ['最长路', entry.breakdown.longestRoad], ['最大骑士团', entry.breakdown.largestArmy], ['胜利点卡', entry.breakdown.victoryPointCards]];
-  return `<span class="result-formula" title="建筑 = 城市×2 + 村庄；最长路、最大骑士团各 +2；胜利点卡每张 +1">${parts.map(([label, value], index) => `${index ? '<span class="result-plus" aria-hidden="true">+</span>' : ''}<span class="result-formula-item">${label} <b>${value}</b></span>`).join('')}</span>`;
-}
-
-function renderResultRanking() {
-  if (!hasFinalResult()) return;
-  const ranking = S.result.ranking;
-  const counts = resultRankCounts(ranking);
-  $('#resultRanking').innerHTML = ranking.map(entry => {
-    const p = S.players[entry.player];
-    if (!p) return '';
-    const me = S.viewer === entry.player;
-    const winner = entry.player === S.winner;
-    const tied = (counts.get(entry.rank) || 0) > 1;
-    const classes = ['result-row', winner ? 'is-champion' : '', me ? 'is-me' : ''].filter(Boolean).join(' ');
-    const bot = p.kind === 'bot' ? `<span class="result-ai">AI</span>${difficultyBadge(p)}` : '';
-    const stats = [
-      ['城市', entry.stats.cities, '座'], ['村庄', entry.stats.settlements, '座'], ['道路', entry.stats.roads, '条'],
-      ['最长道路', entry.stats.longestRoadLength, '段'], ['已出骑士', entry.stats.knightsPlayed, '张'], ['强盗行动', entry.stats.robberMoves, '次'],
-    ];
-    return `<article class="${classes}" data-result-player="${entry.player}" style="--player-color:${esc(playerColor(p.color))}">
-      <button type="button" class="result-row-toggle" aria-expanded="false" aria-controls="resultDetail${entry.player}" onclick="toggleResultRow(${entry.player})">
-        ${resultRankMarkup(entry, tied)}
-        <span class="result-who"><span class="result-player-dot" aria-hidden="true"></span><span class="result-name">${esc(p.name)}</span>${me ? '<span class="you-tag">你</span>' : ''}${bot}</span>
-        ${renderResultBreakdown(entry)}
-        <span class="result-total"><span class="result-eq" aria-hidden="true">=</span><b>${entry.vp}</b><small>分</small></span>
-        <span class="result-chevron" aria-hidden="true"></span>
-      </button>
-      <div class="result-detail" id="resultDetail${entry.player}" hidden>
-        <div class="result-detail-grid">${stats.map(([label, value, unit]) => `<div class="result-stat"><span>${label}</span><strong>${value}</strong><small>${unit}</small></div>`).join('')}</div>
-      </div>
-    </article>`;
-  }).join('');
-  syncResultExpansion();
-}
-
-function renderResultMeta() {
-  if (!hasFinalResult()) return;
-  $('#resultMeta').textContent = `${MAP_NAMES[S.settings.mapSize] || '自定义地图'} · ${S.players.length} 位玩家 · ${resultDuration(S.startedAt, S.endedAt)} · 共 ${S.turn} 回合`;
-}
-
-function renderResultHero() {
-  if (!hasFinalResult()) return;
-  const ranking = S.result.ranking;
-  const winnerEntry = ranking.find(entry => entry.player === S.winner) || ranking[0];
-  const w = S.players[winnerEntry.player];
-  $('#resultHero').innerHTML = `
-    <div class="result-crest" aria-hidden="true">${RESULT_TROPHY_SVG}</div>
-    <div class="result-champion${w.name.length > 6 ? ' is-long' : ''}">
-      <span class="result-champion-label">本局冠军</span>
-      <strong id="resultChampion" class="result-champion-name" title="${esc(w.name)}">${esc(w.name)}</strong>
-      <span class="result-champion-score"><strong>${winnerEntry.vp}</strong><small>/ ${S.settings.targetVP} 分</small></span>
-    </div>`;
-}
-
-function renderResultPersonal() {
-  if (!hasFinalResult()) return;
-  const ranking = S.result.ranking;
-  const counts = resultRankCounts(ranking);
-  const mine = S.viewer >= 0 ? ranking.find(entry => entry.player === S.viewer) : null;
-  if (mine) {
-    const rankLabel = mine.rank === 1 ? '冠军' : counts.get(mine.rank) > 1 ? `并列第 ${mine.rank} 名` : `第 ${mine.rank} 名`;
-    $('#resultPersonal').innerHTML = `<span class="result-personal-label">你的成绩</span><strong class="result-personal-value">${rankLabel} · ${mine.vp} 分</strong><span class="result-personal-note">本局目标 ${S.settings.targetVP} 分</span>`;
-  } else {
-    $('#resultPersonal').innerHTML = `<span class="result-personal-label">观战席</span><strong class="result-personal-value">观战中</strong><span class="result-personal-note">本局共 ${S.players.length} 位玩家</span>`;
-  }
-}
-
-function renderResultActions() {
-  const host = !!currentRoom?.isHost;
-  const pending = resultRestartPending;
-  const hostAction = host
-    ? `<button type="button" class="btn primary" id="resultRestart" ${unavailable(pending ? '正在开始下一局，请稍候' : '')} onclick="restartFromResult()">${pending ? '正在开始…' : '再来一局 →'}</button>`
-    : '<span class="result-wait">等待房主开始下一局</span>';
-  $('#resultActions').innerHTML = `
-    <button type="button" class="btn" id="resultViewBoard" onclick="closeResultScreen()">查看棋盘</button>
-    ${hostAction}`;
-}
-
-function renderResultContent() {
-  if (!hasFinalResult()) return;
-  renderResultMeta();
-  renderResultHero();
-  renderResultPersonal();
-  renderResultRanking();
-  renderResultActions();
-}
-
-function renderResultScreen() {
-  if (!hasFinalResult()) {
-    if (resultOpen) hideResultScreen(false);
-    if (!S || S.winner == null) resultShownGameId = null;
-    return;
-  }
-  if (resultShownGameId !== S.id) {
-    resultShownGameId = S.id;
-    resultRestartPending = false;
-    resultExpandedPlayer = null;
-    openResultScreen();
-    return;
-  }
-  if (resultOpen) renderResultContent();
-}
-
-function openResultScreen() {
-  if (!hasFinalResult() || resultOpen) return;
-  if (!$('#modal').hidden) closeModal();
-  resultOpen = true;
-  resultExpandedPlayer = null;
-  renderResultContent();
-  $('#result').classList.add('is-open');
-  $('#result').hidden = false;
-  $('#game').inert = true;
-  requestAnimationFrame(() => { if (resultOpen) $('#resultSheet').focus({ preventScroll: true }); });
-}
-
-function hideResultScreen(restoreFocus = true) {
-  const wasOpen = resultOpen;
-  resultOpen = false;
-  resultExpandedPlayer = null;
-  resultRestartPending = false;
-  $('#result').classList.remove('is-open');
-  $('#result').hidden = true;
-  $('#game').inert = false;
-  if (restoreFocus && wasOpen) {
-    requestAnimationFrame(() => {
-      if (resultOpen) return;
-      $('#resultOpenBtn')?.focus({ preventScroll: true });
-    });
-  } else if ($('#result').contains(document.activeElement)) document.activeElement.blur();
-}
-
-function syncResultExpansion() {
-  for (const row of $('#resultRanking').querySelectorAll('.result-row')) {
-    const expanded = Number(row.dataset.resultPlayer) === resultExpandedPlayer;
-    row.querySelector('.result-row-toggle')?.setAttribute('aria-expanded', String(expanded));
-    const detail = row.querySelector('.result-detail');
-    if (detail) detail.hidden = !expanded;
-  }
-}
-
-function toggleResultRow(player) {
-  resultExpandedPlayer = resultExpandedPlayer === player ? null : player;
-  syncResultExpansion();
-}
-
-function handleResultKeydown(e) {
-  if (e.key === 'Escape') {
-    e.preventDefault();
-    e.stopImmediatePropagation();
-    hideResultScreen(true);
-    return;
-  }
-  if (e.key !== 'Tab') return;
-  const sheet = $('#resultSheet');
-  const root = $('#result');
-  const nodes = [...root.querySelectorAll('button:not([disabled]),a[href],[tabindex]:not([tabindex="-1"])')].filter(el => el.getClientRects().length > 0);
-  if (!nodes.length) return;
-  const first = nodes[0], last = nodes.at(-1), active = document.activeElement;
-  if (!root.contains(active) || active === sheet) {
-    e.preventDefault(); e.stopImmediatePropagation();
-    (e.shiftKey ? last : first).focus();
-  } else if (e.shiftKey && active === first) {
-    e.preventDefault(); e.stopImmediatePropagation(); last.focus();
-  } else if (!e.shiftKey && active === last) {
-    e.preventDefault(); e.stopImmediatePropagation(); nodes[0].focus();
-  }
-}
-
-function restartFromResult() {
-  if (!hasFinalResult() || !currentRoom?.isHost || resultRestartPending) return;
-  if (!send({ type: 'restart' })) return;
-  resultRestartPending = true;
-  renderResultActions();
-  $('#resultRestart')?.focus({ preventScroll: true });
-}
-
-window.openResultScreen = openResultScreen;
-window.closeResultScreen = () => hideResultScreen(true);
-window.toggleResultRow = toggleResultRow;
-window.restartFromResult = restartFromResult;
-
 function renderModals() {
   const m = me();
   if (S.phase === 'over') {
@@ -1643,4 +1286,5 @@ window.closeModal = closeModal;
 window.katanPresentation = {
   beforeSnapshot, afterSnapshot, resetGame: resetGamePresentation, showRoom: presentRoom,
   renderBotProgress, connectionStatus, disconnected, error: presentError, toast, copyLink,
+  openCards: window.openCards, closeModal,
 };

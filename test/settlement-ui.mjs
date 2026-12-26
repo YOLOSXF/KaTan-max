@@ -167,9 +167,16 @@ try {
   await viewport(1440, 960);
   await until("document.readyState==='complete' && typeof render==='function' && typeof S!=='undefined'");
   await run('botCatalogReady');
+  await until("typeof drawBoard==='function' && $('#result').hasAttribute('data-v-app')");
 
   await run(`currentRoom=${JSON.stringify(resultRoom)};S=${JSON.stringify(playerState)};showGame();render();`);
   await until("!$('#result').hidden && document.activeElement?.id==='resultSheet'");
+  await run(`window.panelNodes = [$('#handTray .res-wood .hand-count'), $('#playerCards .avatar'), $('#resultRanking .result-row-toggle')];
+    me().res.wood++;me().total++;render()`);
+  assert.equal(await run("panelNodes.every(node=>node?.isConnected)"), true, 'same-game updates retain the hand counter, player avatar and ranking button');
+  assert.equal(await run("Number(panelNodes[0].textContent)===me().res.wood"), true, 'the keyed hand also reflects in-place updates');
+  assert.equal(await run("['#handTray','#playerCards','#result'].every(root=>$(root).hasAttribute('data-v-app')&&!$(root).querySelector('[onclick],[onerror]'))"), true, 'Vue owns all panel roots and binds their events');
+  await run("me().res.wood--;me().total--;render()");
   await until("$('.result-panel-art').complete && $('.result-panel-art').naturalWidth===1122 && $('.result-panel-art').naturalHeight===1402");
   assert.equal(await run("fetch('/assets/ui/settlement-panel.webp').then(r=>r.headers.get('content-type'))"), 'image/webp', 'the settlement panel artwork is served as WebP');
   assert.equal(await run("fetch('/assets/ui/settlement-wood.webp').then(r=>r.headers.get('content-type'))"), 'image/webp', 'the wood background is served as WebP');
@@ -231,13 +238,24 @@ try {
   assert.equal(await run("$('#result').hidden"), true, 'the same game does not reopen after the viewer dismisses it');
   assert.ok((await run("$('#actionbar').textContent")).includes('查看本局结算'));
 
+  await run("$('#helpBtn').click()");
+  assert.equal(await run("$('#modal').hidden"), false);
   await run("$('#resultOpenBtn').click()");
+  assert.equal(await run("$('#modal').hidden"), true, 'reopening the settlement dismisses the board modal');
   await until("!$('#result').hidden && document.activeElement?.id==='resultSheet'");
   await run("window.__originalSend=send;window.__sent=[];send=(message)=>{window.__sent.push(message);return true};");
   await run("$('#resultRestart').click()");
   assert.deepEqual(await run('window.__sent'), [{ type: 'restart' }]);
   assert.equal(await run("$('#resultRestart').getAttribute('aria-disabled')"), 'true');
   assert.match(await run("$('#resultRestart').textContent"), /正在开始/);
+  await run("$('#resultRestart').click()");
+  assert.equal(await run('window.__sent.length'), 1, 'pending restart is not submitted twice');
+  await run("window.katanPresentation.error('重开失败')");
+  assert.match(await run("$('#toasts').textContent"), /重开失败/, 'the restart error is visible');
+  assert.equal(await run("$('#resultRestart').getAttribute('aria-disabled')"), 'false', 'a failed restart enables retry');
+  assert.equal(await run("document.activeElement?.id"), 'resultRestart', 'a failed restart restores button focus');
+  await run("$('#resultRestart').click()");
+  assert.deepEqual(await run('window.__sent'), [{ type: 'restart' }, { type: 'restart' }]);
   await run("send=window.__originalSend;delete window.__originalSend;");
   await run("document.activeElement.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true}))");
   await until("$('#result').hidden");
@@ -252,6 +270,7 @@ try {
   assert.equal(await run("!!document.querySelector('#resultRestart')"), true);
 
   await run('resultExpandedPlayer=null;syncResultExpansion()');
+  await until("!$('#toasts').childElementCount");
   await viewport(390, 844, true);
   await run("$('.result-stage').scrollTop=0");
   assert.equal(await run("document.documentElement.scrollWidth<=innerWidth && document.body.scrollWidth<=innerWidth"), true, 'mobile settlement has no horizontal page overflow');
@@ -286,14 +305,27 @@ try {
   assert.match((await run("$('#resultPersonal').textContent")).replace(/\\s+/g,' '), /观战席.*观战中.*本局共 8 位玩家/s);
   assert.equal(await run("document.querySelectorAll('#resultRanking .is-me').length"), 0);
 
+  assert.match(await run("$('#handTray').textContent"), /你正在观战/);
+  assert.equal(await run("!!$('#handTray .hand-count, #handTray .hand-dev, #playerCards .you-tag')"), false, 'switching viewer removes all private hand nodes and seat markers');
+
   await run(`S=${JSON.stringify(liveState)};resultShownGameId=null;render();`);
   await until("$('#result').hidden");
   assert.equal(await run("$('#game').inert"), false, 'the settlement layer closes when the next game arrives');
+
+  await run(`S=${JSON.stringify(playerState)};S.id='next-result';render()`);
+  await until("!$('#result').hidden && document.activeElement?.id==='resultSheet'");
+  assert.equal(await run("!!$('#resultRanking [aria-expanded=true]')"), false, 'a new result opens with all rows collapsed');
+  await run("$('#handTray .res-wood img').dispatchEvent(new Event('error'))");
+  await until("$('#handTray .res-wood img').complete && $('#handTray .res-wood img').naturalWidth>0");
+  assert.equal(await run("$('#handTray .res-wood img').getAttribute('src')"), '/assets/wood.svg', 'a failed resource image falls back to its SVG');
+  await run("showRoom({...currentRoom,started:false})");
+  assert.equal(await run("$('#result').hidden && !$('#game').inert && !$('#handTray .hand-card') && !$('#playerCards .pcard')"), true, 'room reset clears all game panels');
 
   assert.deepEqual(errors, [], 'browser runtime errors');
   console.log(JSON.stringify({
     passed: true,
     featureChecks: [
+      'vue-panel-ownership', 'stable-panel-updates', 'restart-retry', 'private-hand-cleared', 'room-reset',
       'full-screen-settlement', 'wood-grain-background', 'trophy-emblem', 'centered-typography', 'champion-first-ranking', 'shared-ranks', 'score-breakdown', 'row-details',
       'dismiss-and-reopen', 'escape-focus-return', 'host-restart-pending', 'non-host-waiting', 'spectator-view',
       'mobile-390', 'mobile-320', 'landscape-844x390', 'next-game-close',

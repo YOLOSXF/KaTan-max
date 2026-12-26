@@ -1,5 +1,10 @@
 import { createApp, nextTick } from 'vue'
 import App from './App.vue'
+import HandTray from './components/game/HandTray.vue'
+import PlayerPanel from './components/game/PlayerPanel.vue'
+import SettlementView from './components/game/SettlementView.vue'
+import { bindDockHover } from './components/game/dockHover'
+import { installSettlementBridge } from './state/settlement'
 import { installLegacyBridge } from './bridge/legacy'
 import { game, startupError } from './state/lobby'
 import gameUrl from './legacy/game.js?url'
@@ -19,6 +24,7 @@ function loadClassic(src: string) {
 }
 
 const session = installLegacyBridge()
+installSettlementBridge()
 
 async function start() {
   const app = createApp(App)
@@ -26,6 +32,18 @@ async function start() {
   app.mount('#lobby')
   await loadClassic(gameUrl)
   await loadClassic(boardUrl)
+  const players = createApp(PlayerPanel)
+  const hand = createApp(HandTray)
+  const result = createApp(SettlementView)
+  players.mount('#playerCards')
+  hand.mount('#handTray')
+  result.mount('#result')
+  app.onUnmount(bindDockHover(document.getElementById('actionbar')!, '.abtn'))
+  app.onUnmount(() => {
+    players.unmount()
+    hand.unmount()
+    result.unmount()
+  })
   game.value = window.katanGame
   await nextTick()
   session.start()
