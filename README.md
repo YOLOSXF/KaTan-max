@@ -16,7 +16,7 @@
 
 ---
 
-KaTan-Max 是 KatanPro 的轻量渐进式重构版本：Vue 3 + TypeScript 管理大厅、房间设置和席位，复用原有对局界面、Canvas 棋盘和服务端规则。Vite 只负责开发与构建，生产仍是一个 Node.js + ws 服务，后端运行时仅依赖 ws。掷骰产出资源，交易与谈判换取所需，把村庄升级为城市；率先达到目标分数者获胜。支持 2–8 人房间、可加入对局的机器人、大模型驱动的 AI 对手，以及从 19 格到 73 格的多种地图。
+KaTan-Max 是 KatanPro 的轻量渐进式重构版本：Vue 3 + TypeScript 管理大厅、房间、玩家面板、手牌和结算，通信与游戏状态已模块化；继续复用原有 Canvas、交易/发展卡弹窗与服务端规则。Vite 只负责开发与构建，生产仍是一个 Node.js + ws 服务，后端运行时仅依赖 ws。掷骰产出资源，交易与谈判换取所需，把村庄升级为城市；率先达到目标分数者获胜。支持 2–8 人房间、可加入对局的机器人、大模型驱动的 AI 对手，以及从 19 格到 73 格的多种地图。
 
 <table>
   <tr>
@@ -177,10 +177,15 @@ npm run test:timer-ui # 行动倒计时浏览器回归
 frontend/
   main.ts                  # Vue 启动与过渡脚本按序加载
   App.vue                  # 大厅布局
-  components/              # Vue 大厅、房间控件、席位
-  state/lobby.ts           # 类型化响应式状态与目录请求
+  components/              # Vue 大厅、房间与 game/ 玩家/手牌/结算组件
+  state/lobby.ts           # 大厅与目录请求
+  state/game.ts            # 真实游戏快照与独立动画显示计数
+  state/settlement.ts      # 结算开关、重开和焦点管理
+  transport/               # 类型化消息、WebSocket、身份与重连
+  bridge/legacy.ts         # 剩余经典脚本的有限转发接口
   types/protocol.ts        # 公开消息与兼容边界类型
-  legacy/game.js           # 过渡期对局界面、动画、WebSocket
+  types/game.ts            # 游戏快照、动作、资源和结果类型
+  legacy/game.js           # 过渡期交易/发展卡弹窗、动画、操作栏和日志
   legacy/board.js          # 复用的 Canvas 棋盘、缩放和触摸
   style.css                # 保留原样式，后续随组件逐步整理
 index.html                 # Vite 入口及过渡期游戏 DOM
