@@ -1,4 +1,6 @@
-# KaTan-Max 验证记录
+# KaTan-Max 第一阶段验证记录
+
+本文件保留第一阶段历史数据。最新迁移验证见 [第二阶段记录](PHASE2_VALIDATION.md)。
 
 验证日期：2026-12-25；环境：Linux x64，Node.js 24.15.0，npm 11.12.1。原始版本：`d7ee64c`。
 

@@ -1,26 +1,55 @@
 # KaTan-Max 渐进式重构说明
 
-本目录是 `/data01/shenxf/KaTan` 的独立 Git 副本，起点为 `d7ee64c`。原目录不参与写入。此版本采用 Vue 3 + TypeScript + Vite，生产仍只启动一个 Node.js + ws 服务。
+本目录是原项目的独立副本。第一阶段引入 Vue、TypeScript、Vite 和轻量发布流程；第二阶段拆出了通信与状态，并将玩家卡片、手牌和结算迁移到 Vue。生产保持一个 Node.js + ws 进程，规则、地图和 AI 实现不变。
 
-## 已迁移的边界
+## 当前边界
 
-| 模块 | 当前责任 | 说明 |
-|---|---|---|
-| `frontend/App.vue` | 大厅布局、Vue 与游戏边界 | Vue 只挂载到 `#lobby` |
-| `frontend/components/LobbyView.vue` | 昵称、建房、加入、观战、大厅列表 | 使用模板绑定和组件事件，不通过 `v-html` 包装旧页面 |
-| `frontend/components/RoomView.vue` | 玩家席位、AI 难度、身份切换、房间设置 | 以服务端回传的公开房间快照为准 |
-| `frontend/state/lobby.ts` | 公开列表、AI 目录、房间快照与回退状态 | 原生 Vue ref/shallowRef，无额外状态库 |
-| `frontend/types/protocol.ts` | 房间、设置、目录、命令和适配接口 | 严格检查新增 TS/SFC；不声称旧 JS 已全部类型化 |
-| `frontend/legacy/game.js` | WebSocket、断线恢复、对局面板、动画、交易和结算 | 保留行为的过渡层 |
-| `frontend/legacy/board.js` | Canvas、海岸、缩放、点击、触摸 | 从原前端中独立拆出；不改绘制算法 |
-| `server/static.js` | 编译产物、路径限制、ETag、gzip、缓存和 SEA 回退 | 只使用 Node 标准库 |
-| `game/`、`bot.js`、`bots/` | 规则与 AI | 与原版保持相同实现 |
+| 模块 | 责任 |
+|---|---|
+| `frontend/transport/session.ts` | 唯一的 WebSocket、身份、玩家/观众凭据、重连与销毁 |
+| `frontend/transport/messages.ts` | 消息解析和关键结构检查 |
+| `frontend/types/protocol.ts`、`types/game.ts` | 既有消息、动作、按视角序列化的游戏状态类型 |
+| `frontend/state/game.ts` | 唯一游戏快照、房间、连接、Bot 进度及独立的资源动画显示计数 |
+| `frontend/state/lobby.ts` | 大厅列表、AI 目录与回退状态，复用 game.ts 的房间引用 |
+| `frontend/App.vue`、`components/LobbyView.vue`、`RoomView.vue` | 大厅、建房、加入、观战、席位和设置 |
+| `frontend/components/game/PlayerPanel.vue` | 当前行动者置顶、玩家卡片、徽标、统计、分数条与重排动画 |
+| `frontend/components/game/HandTray.vue` | 自己的资源、发展卡入口、观战提示、图片回退和悬停 |
+| `frontend/components/game/SettlementView.vue`、`ResultTrophy.vue` | Vue 结算界面和原版 SVG 奖杯 |
+| `frontend/state/settlement.ts` | 结算开关、每局自动打开、展开项、重开等待及焦点管理 |
+| `frontend/bridge/legacy.ts` | TS 模块与剩余经典脚本的有限兼容接口 |
+| `frontend/legacy/game.js` | 保留的骰子/资源动画、交易、发展卡/弃牌/抢牌弹窗、操作栏、日志和计时显示 |
+| `frontend/legacy/board.js` | 保留的 Canvas、海岸、缩放、点击与触摸；颜色仅在显示时转换 |
+| `server.js`、`server/static.js` | 原有联机服务、编译产物、缓存、gzip 和 SEA 回退 |
+| `game/`、`bot.js`、`bots/`、`config.js` | 原有权威规则、地图、AI、配置，保持实现不变 |
 
-`window.katanLobby` 接收公开房间快照、目录与界面请求；`window.katanGame` 提供建房、加入、发送房间命令、恢复连接等有限动作。重连 token 和完整对局展示仍由过渡层管理。任何建造、交易、计时、AI 动作都通过原有服务端规则裁定，前端不会代替服务端执行规则。
+## 通信与状态
 
-Vue 不管理对局 DOM，旧代码不再修改 Vue 大厅的子节点。两个过渡脚本通过 Vite `?url` 输出带 hash 的资源，以 classic script 按序加载，保留旧游戏内联事件和回归测试所依赖的词法作用域。该边界是有意保留的渐进迁移步骤，并非所有前端逻辑已完成 Vue 化。
+```text
+服务端按玩家/观众视角序列化
+ -> session.ts / messages.ts
+ -> bridge/legacy.ts 在动画钩子之间发布一次快照
+ -> state/game.ts
+      -> Vue 玩家卡片 / 手牌 / 结算
+      -> 保留的棋盘、交易和动画展示
+```
 
-## 构建与运行
+通信模块拥有连接和重连，不依赖某个面板是否挂载。旧连接的消息、打开/关闭回调和失效重试不能修改新连接。玩家与观众分别保存凭据。每次连接独立记录是否入房：入房后的普通操作错误只提示，之后仍能断线重连；入房拒绝或 `4001` 重复标签页接管会停止自动重试。
+
+状态模块只保存一份服务器快照。真实资源、颜色和其他字段不为显示而改写。资源动画使用独立的待到账计数，显示数量为最新真实数量减去仍在飞行的数量；同次掷骰后的状态更新、取消、新局和观战分别处理。显示颜色通过 `playerColor()` 转换。
+
+类型描述已有服务端投影。消息解析检查封装和立即使用的关键结构，并非完整嵌套模式验证。服务端继续负责动作合法性、隐藏手牌过滤和结果计算。
+
+## Vue 所有权
+
+Vue 管理大厅、`#playerCards`、`#handTray` 和 `#result` 的相应子树。旧代码不再保留玩家卡片、手牌或结算的备用 HTML 渲染器。资源飞行可以测量目标和播放动画，但不改写 Vue 管理的计数文本。组件共享 Vue ref/shallowRef，没有新增状态库。
+
+真实游戏状态与结算开关、展开项、重开等待分开。结算使用服务端冠军、名次、得分构成，保留 game.inert、Escape/Tab、焦点返回和每局只自动打开一次的行为。
+
+`S`、`currentRoom` 是状态模块的转发属性；`ws`、`myToken` 等只读属性转发到通信模块，`send()` 只转发命令。旧 Canvas/弹窗/操作栏仍使用这些过渡接口，没有第二份权威状态或网络实现。经典脚本通过 Vite `?url` 输出并按序加载，恢复连接发生在界面和棋盘初始化之后。
+
+新增 TS/SFC 执行严格类型检查。剩余经典 JavaScript 不属于全量 TS 检查范围，本轮并非整个前端的完全重写。
+
+## 构建、开发与部署
 
 ```bash
 npm ci
@@ -29,25 +58,19 @@ npm run build:client
 npm start
 ```
 
-构建工具需要 Node.js >=22.12（本次验证使用 24）；仅运行编译后的发布目录仍支持项目声明的 Node.js >=22。输出位于 `dist/client/`。页面、`/api/rooms`、`/api/bot-profiles` 与 `/ws` 由同一个 Node 进程提供。Vue 和前端工具均安装在开发依赖中：Vue 代码已经编入浏览器产物，部署 `npm ci --omit=dev` 只安装 `ws`。
+构建要求 Node.js >=22.12，推荐 24；运行已构建的源码发布包按项目声明要求 Node.js >=22。页面、HTTP API 与 `/ws` 同源，由一个 Node 服务提供。Vue 已编入浏览器产物，目标机器 `npm ci --omit=dev` 仅安装 ws。
 
-可选开发热更新：先启动 Node，再在另一终端运行 `npm run dev:client`；Vite 将 `/api` 和 `/ws` 代理到 `127.0.0.1:${PORT || 8787}`。若共享 Linux 主机耗尽 inotify 监听配额，可用 `CHOKIDAR_USEPOLLING=1 npm run dev:client` 临时回退到轮询，这只影响开发热更新。
+可选热更新：先运行 Node，再在另一终端运行 `npm run dev:client`，Vite 代理 `/api` 和 `/ws` 到 `127.0.0.1:${PORT || 8787}`。Linux 主机若耗尽 inotify 配额，可用 `CHOKIDAR_USEPOLLING=1 npm run dev:client` 回退到开发轮询。
 
-前端 HTML 不缓存；带 hash 的编译脚本和样式使用长期不可变缓存；稳定路径美术资源通过 ETag 重新验证。较大的文本响应可协商 gzip，WebP/PNG 不重复压缩。压缩缓存限定条目数及可缓存原文大小。
+- `npm run release`：生成 `dist/katanpro-release/`，按明确清单排除设计源文件、测试和真实密钥，包含运行包专用 README。
+- `npm run build`：类型检查、前端构建和 SEA 打包，输出 `dist/katanpro-<platform>-<arch>`，临时文件位于 `dist/sea/`。
+- SEA 包含完整 Node 运行时；追求分发体积时优先选最小运行目录。
 
-## 发布
+HTML 不缓存；带 hash 的脚本和样式长期缓存；稳定路径图片通过 ETag 重新验证；较大文本可协商 gzip，压缩缓存有容量限制。
 
-- `npm run release`：构建并输出 `dist/katanpro-release/`，文件清单明确，不包含设计素材、测试、源码仓库或真实密钥。部署过程见 `DEPLOY.md`。
-- `npm run build`：类型检查、前端构建、SEA 单文件打包。输出保持 `dist/katanpro-<platform>-<arch>`；临时文件位于 `dist/sea/`，不会删除前端构建结果。
-- 单文件打包包含 Node 运行时，便利性不等于更小的文件体积。最低应用分发体积优先选最小运行目录。
+本轮在隔离副本验证。后端未变时，先发布新静态资源、最后原子替换 HTML，保留上一版本的 hash 文件供旧客户端继续加载，不必重启或清空房间。正式部署见 `DEPLOY.md`。
 
-## 保留的行为与后续边界
-
-房间容量、游戏规则、地图、AI 难度与回退、行动倒计时、观战脱敏、交易、动画、结算、键盘和触摸交互均沿用原协议与原规则。房间仍只保存在内存，重启清空；未引入持久化、分布式服务或新增基础设施。
-
-后续可按交易、手牌、玩家面板、结算的顺序迁移 Vue 组件。每次迁移应先确定 DOM 独占责任和类型边界，再移除对应旧渲染逻辑；现有浏览器用例继续验证真实行为。样式暂保持原规则与选择器，避免在框架迁移同时改变视觉效果。
-
-## 验证命令
+## 验证与剩余范围
 
 ```bash
 npm run typecheck
@@ -61,4 +84,8 @@ npm ci --omit=dev --prefix dist/katanpro-release
 node scripts/smoke-deployment.mjs release dist/katanpro-release
 ```
 
-测试的模型服务由本地模拟器提供，不使用真实 AI Key。浏览器测试显式在 CDP 连接后导航，避免当前 Chrome 新标签页异步导航导致的初始空白页超时。截图输出于 `artifacts/`，不进入正式发布目录。最终执行结果和当前平台体积记录在 `docs/VALIDATION.md`。
+测试使用本地模型模拟器，不请求真实模型。新测试覆盖身份、重连、旧连接、入房与操作错误、异常消息、销毁、真实资源与动画数量分离，以及 Vue 同局更新时关键节点稳定。旧交互、焦点、隐私、动画、样式和视口断言仍保留；测试更新状态后等待 Vue 完成实际布局再测量和滚动。
+
+后续仍可迁移交易、发展卡/弃牌等弹窗、日志、操作栏并整理样式；Canvas 可继续保持原生实现。房间仍在内存中，重启清空，本轮不新增数据库或服务。
+
+第一阶段历史验证见 `docs/VALIDATION.md`；第二阶段实际验证、体积和交付记录见 `docs/PHASE2_VALIDATION.md`。
