@@ -15,6 +15,7 @@
     "test:ui": "npm run build:client && node test/ui-smoke.mjs && node test/settlement-ui.mjs",
     "test:settlement-ui": "npm run build:client && node test/settlement-ui.mjs",
     "test:timer-ui": "npm run build:client && node test/action-timer-ui.mjs",
+    "test:interaction-ui": "npm run build:client && node test/interaction-ui.mjs",
     "build:client": "vite build",
     "typecheck": "vue-tsc --noEmit",
     "dev:client": "vite",
