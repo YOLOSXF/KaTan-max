@@ -127,15 +127,17 @@ try {
   const press = (keyName, keyCode, modifiers = 0) => key(keyName, keyName, keyCode, { modifiers });
   const mouse = async (type, x, y, extra = {}) => call('Input.dispatchMouseEvent', { type, x, y, button: 'left', ...extra });
   const clickAt = async (x, y) => { await mouse('mousePressed', x, y, { clickCount: 1 }); await mouse('mouseReleased', x, y, { clickCount: 1 }); };
+  const rectQuery = selector => `(()=>{const e=document.querySelector(${JSON.stringify(selector)});if(!e)return null;e.scrollIntoView({block:'nearest'});const r=e.getBoundingClientRect();if(!(r.width>0&&r.height>0))return null;return [r.x+r.width/2,r.y+r.height/2]})()`;
   const rectCenter = async selector => {
-    const point = await run(`(()=>{const e=document.querySelector(${JSON.stringify(selector)});if(!e)return null;e.scrollIntoView({block:'nearest'});const r=e.getBoundingClientRect();return [r.x+r.width/2,r.y+r.height/2]})()`);
-    assert.ok(point, `element to click exists: ${selector}`);
-    // A real pointer click requires the button to be the top element at that point (not hidden
-    // under the modal overlay, a toast or a stale bar); wait for hit-testability.
-    await until(`(()=>{const p=${JSON.stringify(point)};const hit=document.elementFromPoint(p[0],p[1]);const e=document.querySelector(${JSON.stringify(selector)});return !!hit&&(hit===e||e.contains(hit))})()`, 3000).catch(() => {});
-    // The legacy timer/board redraw loops can replace action-bar buttons between measuring and
-    // clicking under animation load; retry a real click on the fresh node if the effect is absent.
-    if (await run(`(()=>{const e=document.querySelector(${JSON.stringify(selector)});if(!e)return true;const r=e.getBoundingClientRect();return !(r.width>0&&r.height>0)})()`)) return [0,0];
+    // Wait until the element exists with a non-empty box and is the top hit at its center
+    // (the legacy timer/board render loops can replace action-bar buttons under load).
+    let point;
+    try {
+      point = await until(`(()=>{const p=${rectQuery(selector)};if(!p)return null;const hit=document.elementFromPoint(p[0],p[1]);const e=document.querySelector(${JSON.stringify(selector)});return hit&&(hit===e||e.contains(hit))?p:null})()`, 3000);
+    } catch (error) {
+      const diag = await run(`(()=>{const e=document.querySelector(${JSON.stringify(selector)});if(!e)return 'missing';const r=e.getBoundingClientRect();const hit=document.elementFromPoint(r.x+r.width/2,r.y+r.height/2);return JSON.stringify({rect:[r.x,r.y,r.width,r.height],hit:hit?.id||hit?.className||hit?.tagName})})()`);
+      throw new Error(`element to click not ready: ${selector} (${diag})`);
+    }
     const inside = await run(`(()=>{const e=document.querySelector(${JSON.stringify(selector)});const r=e.getBoundingClientRect();return r.left>=0&&r.top>=0&&r.right<=innerWidth&&r.bottom<=innerHeight})()`);
     assert.ok(inside, `${selector} is inside the viewport (${point})`);
     return point;
@@ -143,15 +145,30 @@ try {
   const clickEl = async selector => clickAt(...await rectCenter(selector));
   const touch = (type, touchPoints) => call('Input.dispatchTouchEvent', { type, touchPoints });
   const activeInfo = () => run(`(()=>{const a=document.activeElement;if(!a)return null;return {id:a.id||null,cls:typeof a.className==='string'?a.className:null,modal:$('#modal').contains(a),offer:$('#offerDialog').contains(a),dev:a.closest?.('.dev-card')?.dataset.dev||null,text:(a.textContent||'').trim().slice(0,24)}})()`);
-  // Records what the legacy act gate forwards: every call to window.act with its receiver,
-  // argument and return value, plus the message the session sent. Nothing is faked.
-  // The spy records the gate's observable outcome: the payload it forwarded (if any) and
-  // the boolean returned by act(). A refused act (actionPending) records {a:null,r:false}; a
-  // send that throws deadlocks the gate by itself, so it records an explicit error instead.
+  // Spy on the real window.act once (idempotent). Every attempt is recorded with the exact
+  // argument the handler built, whether the gate forwarded it (`r:true`, sent) or refused it
+  // (`r:false`, actionPending). `sent()` lists forwarded payloads; `attempts()` all calls.
   const spy = () => run(`(()=>{
-    if(!window.__actSpyInstalled){const real=window.act;window.__actCalls=[];window.act=function(a){try{const r=real(a);window.__actCalls.push(r?{a,r}:{a:null,r});return r;}catch(e){window.__actCalls.push({error:String(e)});throw e;}};window.__actSpyInstalled=true;}
+    if(!window.__actSpyInstalled){const real=window.act;window.__actCalls=[];window.act=function(a){const snapshot=a===undefined?undefined:JSON.parse(JSON.stringify(a));let r;try{r=real(a);}catch(e){window.__actCalls.push({a:snapshot,r:null,error:String(e)});throw e;}window.__actCalls.push({a:snapshot,r});return r;};window.__actSpyInstalled=true;}
     window.__actCalls.length=0;return true;})()`);
-  const actCalls = () => run('window.__actCalls.map(c=>c.a)');
+  const actCalls = () => run('window.__actCalls.filter(c=>c.r===true).map(c=>c.a)');
+  const actAttempts = () => run('window.__actCalls.map(c=>[c.a,c.r])');
+  const commands = () => run("window.__commands.filter(c=>c.command===true)");
+  // Real session-level send recorder/gate (installed once). Every command handed to the
+  // bridge is captured as a deep copy; when `__hold[actionType]` is set the next command of
+  // that type is held as "unconfirmed" (not sent) until `__releaseGate()` is called.
+  const installBridge = () => run(`(()=>{
+    if(window.__bridgeInstalled)return true;
+    const real=window.katanBridge.send;window.__realBridgeSend=real;window.__commands=[];
+    window.katanBridge.send=function(cmd){
+      const copy=JSON.parse(JSON.stringify(cmd));
+      const actionType=copy.action?.type;
+      if(window.__hold&&actionType&&window.__hold[actionType]){delete window.__hold[actionType];window.__held.push(copy);window.__commands.push({command:true,held:true,...copy});return true;}
+      window.__commands.push({command:true,...copy});
+      return real(cmd);
+    };
+    window.__held=[];window.__hold={};window.__releaseGate=()=>{const cmd=window.__held.shift();return cmd?window.__realBridgeSend(cmd):undefined;};
+    window.__bridgeInstalled=true;return true;})()`);
   // Install a same-game snapshot fixture through the real message path (ws.onmessage):
   // beforeSnapshot/afterSnapshot, render, offer bar and modal ownership all run.
   const patchState = async mutate => run(`(()=>{const n=structuredClone(S);(${mutate})(n);ws.onmessage({data:JSON.stringify({type:'state',state:n})});return new Promise(r=>requestAnimationFrame(()=>r(true)));})()`);
@@ -315,13 +332,6 @@ try {
   });
 
   await scenario('3. bank trade sends one exact act payload and reaches the server once', async () => {
-    // Observe what act() hands to session.send. With the gate armed, the first command is
-    // held inside act() (the sender has not returned and actionPending is still true), which
-    // is the closest deterministic stand-in for a human double click / blocked repeat.
-    await run(`(()=>{const real=window.katanBridge.send;window.__realSend=real;window.__commands=[];
-      window.katanBridge.send=function(cmd){const copy={command:true,...JSON.parse(JSON.stringify(cmd))};window.__commands.push(copy);
-        if(window.__gatedFor===copy.action?.type){window.__gatedFor=null;window.__releaseGate=()=>{ if(window.__forceSend){ws.send(JSON.stringify(cmd));return;} real(cmd); };return true;}
-        return real(cmd);};})()`);
     // Give the human the fixture hand with no ports (4:1 exchange), then open the composer.
     await patchState("n=>{const p=n.players[n.viewer];p.res={wood:6,brick:1,sheep:1,wheat:3,ore:2};p.total=13;p.ports={wood:4,brick:4,sheep:4,wheat:4,ore:4};n.settings={...n.settings,actionSeconds:0};n.timers=[];n.rolled=true;}");
     await run('openTrade()');
@@ -332,41 +342,42 @@ try {
     assert.equal(await run("$('#bn').textContent"), '4', 'no port -> 4:1 rate');
     assert.match(await run("$('#bankPreview').textContent"), /^成交后：木材剩 2 张，砖块共 2 张 · 银行砖块余 \d+ 张$/);
     assert.equal(await run("$('#bankConfirm').getAttribute('aria-disabled')"), 'false');
+    await installBridge();
+    await run("window.__commands=[];window.__hold={bankTrade:true};");
     await spy();
-    await run("window.__gatedFor='bankTrade'");
     await clickEl('#bankConfirm');
-    assert.deepEqual(await actCalls(), [{ type: 'bankTrade', give: 'wood', want: 'brick' }], 'bank payload is exactly give/want resource names');
+    assert.deepEqual(await actAttempts(), [[{ type: 'bankTrade', give: 'wood', want: 'brick' }, true]], 'bank payload is exactly give/want resource names');
     assert.equal(await run('$("#modal").hidden'), true, 'the composer closes when the bank trade is submitted');
-    // A second act() while the first send is unconfirmed is refused before sending.
-    await spy();
+    assert.equal((await commands()).length, 1, 'one bankTrade command was handed to the session');
+    // A second act() while the first send is unconfirmed is refused before reaching the bridge.
     assert.equal(await run("window.act({type:'bankTrade',give:'wood',want:'brick'})"), false, 'the legacy gate refuses a repeated act while the first send is unconfirmed');
-    assert.deepEqual(await run('window.__actCalls'), [{ a: null, r: false }], 'the refused act forwards nothing');
-    assert.equal(await run('window.__commands.filter(c=>c.command===true).length'), 1, 'only one command was handed to the session');
+    assert.deepEqual(await actAttempts(), [[{ type: 'bankTrade', give: 'wood', want: 'brick' }, true], [{ type: 'bankTrade', give: 'wood', want: 'brick' }, false]], 'the repeated attempt is recorded as refused and not forwarded');
+    assert.equal(await run('window.__commands.filter(c=>c.command===true).length'), 1, 'still only one command was handed to the session');
     await run('window.__releaseGate()');
     // The real server hand differs from the display fixture, so the real server may reject
-    // the trade with its own authoritative error; either way exactly one command was sent
-    // and the gate is released by the server reply.
+    // the trade with its own authoritative error; either way exactly one command was sent.
     await until("$('#toasts').children.length>0||me().res.wood<6", 5000).catch(() => {});
     assert.equal(await run('window.__commands.filter(c=>c.command===true).length'), 1, 'still exactly one command after the server reply');
-    assert.equal(await run('window.__commands.filter(c=>c.command===true).length'), 1, 'still exactly one command after the snapshot arrived');
     // A blocked trade (aria-disabled) only explains itself and sends nothing.
     await patchState("n=>{const p=n.players[n.viewer];p.res={wood:2,brick:2,sheep:1,wheat:3,ore:2};p.total=10;n.rolled=true;p.ports={wood:4,brick:4,sheep:4,wheat:4,ore:4};}");
     await clearToasts();
     await run('openTrade()');
     await until("modalKind==='trade'&&!$('#modal').hidden", 3000);
     await clickEl('#bankConfirm');
-    assert.equal(await run('window.__commands.filter(c=>c.action?.type==="bankTrade").length'), 1, 'blocked bank trade (not enough wood) does not reach the session');
+    assert.equal(await run('window.__commands.filter(c=>c.command===true&&c.action?.type==="bankTrade").length'), 1, 'blocked bank trade (not enough wood) does not reach the session');
     assert.equal(await run('modalKind'), 'trade', 'blocked bank trade keeps the composer open');
     assert.match(last(await toasts()), /资源不足：需要 4 张木材/);
     await clickEl('#modalCard .trade-actions .btn');
   });
 
-  await scenario('4. player offer payload, gate double-click, same-recipe re-proposal', async () => {
-    // Put the local display on the human turn (the real server keeps the bot seat; its
-    // own hand lacks the fixture cards). The server-side flow is driven by forwarding the
-    // exact captured command bytes to the same server, which mirrors a real send.
+  await scenario('4. offer payload, real double click, overlay close/reopen policy, same-recipe re-proposal', async () => {
+    // Everything below is local + deterministic: same-game snapshots are delivered through
+    // ws.onmessage (the real message path), commands are captured at the real bridge gate.
     await humanTurn();
     await clearToasts();
+    await installBridge();
+    await run('window.__commands=[];');
+    // Composing is local; an explicit close discards the draft, reopening starts clean.
     await run('openTrade()');
     await until("modalKind==='trade'&&!$('#modal').hidden", 3000);
     await clickEl('#modalCard .trade-actions .btn');
@@ -377,30 +388,152 @@ try {
     assert.equal(await run("$('#offerConfirm').getAttribute('aria-disabled')"), 'true');
     await clickEl('#offerConfirm');
     assert.equal(last(await toasts()), '请先选择要给出的资源', 'blocked confirm only explains the reason');
+    assert.equal((await commands()).length, 0, 'blocked confirm sends nothing');
     await clearToasts();
     await clickEl('#give_wood + button');
     await clickEl('#want_ore + button');
     assert.equal(await run("$('#offerConfirm').getAttribute('aria-disabled')"), 'false');
+    await run("window.__commands=[];window.__hold={offerTrade:true};");
     await spy();
-    await run("window.__gatedFor='offerTrade';window.__forceSend=true;window.__commands.length=0;");
-    await clickEl('#offerConfirm');
+    const confirmPoint = await rectCenter('#offerConfirm');
     const expectedOffer = { type: 'offerTrade', give: { wood: 1, brick: 0, sheep: 0, wheat: 0, ore: 0 }, want: { wood: 0, brick: 0, sheep: 0, wheat: 0, ore: 1 }, targets: [1] };
-    assert.deepEqual(await actCalls(), [expectedOffer], 'click sends the exact offerTrade payload: full resource maps and explicit target seat list');
-    assert.equal(await run('window.__commands.filter(c=>c.command===true).length'), 1, 'one offerTrade command was handed to the session');
-    // Double click: offerGo() while the first send is unconfirmed is refused (the legacy
-    // aria-disabled is not set yet, but actionPending makes act() return false); a direct
-    // second act() is refused by the same gate.
-    assert.equal(await run('offerGo()'), undefined, 'a repeated confirm while unconfirmed does not send');
-    assert.equal(await run('window.__commands.filter(c=>c.command===true).length'), 1, 'still only the one command was handed to the session');
-    assert.equal(await run('window.act({type:"offerTrade",give:{wood:1,brick:0,sheep:0,wheat:0,ore:0},want:{wood:0,brick:0,sheep:0,wheat:0,ore:1},targets:[1]})'), false, 'the legacy gate refuses a repeated act while unconfirmed');
-    assert.equal(await run('window.__commands.filter(c=>c.command===true).length'), 1, 'only one offerTrade command was handed to the session');
-    // The captured command is forwarded byte-for-byte on the open socket. The real server
-    // currently has the bot's turn so it rejects it; either way only one command was sent.
+    // Real user double click: two mousePressed/mouseReleased pairs at the button center while
+    // the first send is still unconfirmed (the gate has not been released).
+    await clickAt(...confirmPoint);
+    assert.deepEqual(await actAttempts(), [[expectedOffer, true]], 'first click is forwarded with the exact offerTrade payload');
+    assert.equal(await run('$("#modal").hidden'), true, 'composer closes on the first click');
+    // The real second DOM click now hits a closed/hidden overlay so no handler runs (browser
+    // semantics); the browser-level double-click is therefore harmless. The gate refusal is
+    // exercised by the still-armed same handler entry point and a direct act() while the
+    // first send is unconfirmed.
+    await clickAt(...confirmPoint);
+    assert.deepEqual(await actAttempts(), [[expectedOffer, true]], 'second physical click after the overlay closed cannot reach the handler');
+    await run("offerGo();window.act({type:'offerTrade',give:{wood:1,brick:0,sheep:0,wheat:0,ore:0},want:{wood:0,brick:0,sheep:0,wheat:0,ore:1},targets:[1]})");
+    assert.deepEqual(await actAttempts(), [[expectedOffer, true], [expectedOffer, false], [expectedOffer, false]], 'while the first send is unconfirmed, offerGo() and a direct act() hit the same gate: both attempted with the payload, returned false, not forwarded');
+    assert.deepEqual(await actCalls(), [expectedOffer], 'only the first click was forwarded to the bridge');
+    const offerCommands = await commands();
+    assert.equal(offerCommands.length, 1, 'exactly one offerTrade command was handed to the session for a double click');
+    assert.equal(offerCommands[0].held, true, 'the one command is the held first click');
+    assert.equal(offerCommands[0].action.type, 'offerTrade');
+    assert.equal(await run('$("#modal").hidden'), true, 'composer closed on first click');
+    // Release the held command through the real bridge (real server will reject it because
+    // the real turn belongs to the bot, which also releases the gate on the error snapshot).
     await run('window.__releaseGate()');
-    await until("$('#toasts').children.length>0||(S.offer&&S.offer.from===S.viewer)", 5000);
-    assert.equal(await run('window.__commands.filter(c=>c.command===true).length'), 1, 'one command: no retry after the server reply');
-    assert.equal(await run('$("#modal").hidden'), true, 'composer closed after submission');
+    await until("actionPending===false&&$('#toasts').children.length>0", 5000).catch(() => {});
+    assert.equal((await commands()).length, 1, 'no second command was sent after the server reply');
+    await clearToasts();
+
+    const offer = { from: 0, fromName: '交互基线', fromColor: await run('S.players[0].color'), give: { wood: 1, brick: 0, sheep: 0, wheat: 0, ore: 0 }, want: { wood: 0, brick: 0, sheep: 0, wheat: 0, ore: 1 }, targets: [1], rejected: [] };
+    // Offer arrives (same signature as the proposal the test just sent): overlay opens,
+    // bar hidden, card focused, title 等待交易回复, never `#vueModalCard`.
+    await patchState(`n=>{n.offer=${JSON.stringify(offer)};n.lastOffer=null;n.current=n.viewer;n.rolled=true;n.eventPending=false;}`);
+    await until("!$('#offerDialog').hidden&&$('#offerDialogCard .tp-title')?.textContent==='等待交易回复'", 3000);
+    await until("document.activeElement===$('#offerDialogCard')");
+    assert.equal(await run('$("#offerBar").hidden'), true, 'bar hidden while overlay open');
+    assert.equal(await run('Boolean(document.querySelector("#vueModalCard"))'), false, 'offer overlay is the legacy container');
+    await screenshot('offer-outgoing-desktop');
+    // Outgoing 收起 (dismiss) collapses into the persistent bar without resolving.
+    await clickEl('#offerDialogCard .tp-own-actions .tp-own-btn:not(.danger)');
+    assert.deepEqual(await run('({dialog:$("#offerDialog").hidden,bar:$("#offerBar").hidden,text:$("#offerBar").textContent})'), { dialog: true, bar: false, text: '📜 你的交易提案 · 等待 1 人回复查看提案取消' }, '收起 collapses the outgoing offer into the bar');
+    // Escape and backdrop use the same dismiss policy.
+    await run('reopenOfferDialog()');
+    await until("!$('#offerDialog').hidden", 2000);
+    await press('Escape', 27);
+    assert.deepEqual(await run('({dialog:$("#offerDialog").hidden,bar:$("#offerBar").hidden})'), { dialog: true, bar: false }, 'Escape dismisses the offer overlay into the bar');
+    // 查看提案 button is in the bar only while the overlay is dismissed.
+    assert.equal(await run("document.querySelector('#offerBar button.primary')?.textContent"), '查看提案');
+    await clickEl('#offerBar button.primary');
+    await until("!$('#offerDialog').hidden&&document.activeElement===$('#offerDialogCard')", 2000);
+    assert.equal(await run('$("#offerBar").hidden'), true, 'overlay open after 查看提案 hides the bar');
+    const back = await run(`(()=>{const r=$('#offerDialogCard').getBoundingClientRect();return [12, Math.max(12,r.top-40)]})()`);
+    assert.equal(await run(`document.elementFromPoint(${back[0]},${back[1]}).id`), 'offerDialog', 'outside point hits the offer backdrop');
+    await clickAt(...back);
+    assert.equal(await run('$("#offerDialog").hidden'), true, 'backdrop click dismisses the offer overlay');
+    assert.equal(await run('$("#offerBar").hidden'), false, 'offer stays reachable in the bar after backdrop dismiss');
+    // The bar cancel sends the exact cancelOffer payload (and nothing is auto-submitted).
+    await spy(); await run('window.__commands=[];');
+    await clickEl('#offerBar button:not(.primary)');
+    assert.deepEqual(await actCalls(), [{ type: 'cancelOffer' }], 'bar 取消 sends one cancelOffer act');
+    await until("$('#offerDialog').hidden&&$('#offerBar').hidden", 1000);
+    // The real server's error snapshot for the held/cancelled command resets the displayed
+    // turn state (rolled=false); re-apply the local turn context before composing again.
+    await humanTurn();
+    // A new offer of the SAME recipe/signature is proposed again through the real composer
+    // from a deterministic fixture hand + human turn (the real server error snapshot
+    // changed the hand and turn).
+    await clearToasts();
+    await humanTurn();
+    await patchState("n=>{const p=n.players[n.viewer];p.res={wood:3,brick:1,sheep:1,wheat:3,ore:2};p.total=10;p.ports={wood:4,brick:4,sheep:4,wheat:4,ore:4};}");
+    await run('openTrade()');
+    await until("modalKind==='trade'&&!$('#modal').hidden", 3000);
+    await clickEl('#give_wood + button');
+    await clickEl('#want_ore + button');
+    assert.equal(await run("$('#offerConfirm').getAttribute('aria-disabled')"), 'false');
+    await spy(); await run('window.__commands=[];');
+    await clickEl('#offerConfirm');
+    assert.deepEqual(await actCalls(), [expectedOffer], 'same-recipe offer sends the identical offerTrade payload again');
+    assert.equal((await commands()).length, 1, 'exactly one new offerTrade command');
+    // Same offer snapshot arrives again: offerSignature is identical to the first one, yet
+    // because the previous outcome was different (or cancelled) the overlay opens again
+    // (dismissal memory is not sticky across offer lifecycles).
+    await patchState(`n=>{n.offer=${JSON.stringify(offer)};n.lastOffer=null;n.current=n.viewer;n.rolled=true;n.eventPending=false;}`);
+    await until("!$('#offerDialog').hidden&&$('#offerDialogCard .tp-title')?.textContent==='等待交易回复'", 3000);
+    // Outgoing reject outcome: lastOffer acceptedBy null -> title 交易未达成, all rejected.
+    const outcomeAt = await run('Date.now()');
+    const outcome = { ...offer, acceptedBy: null, rejected: [1], targets: [1], at: outcomeAt };
+    await patchState(`n=>{n.offer=null;n.lastOffer=${JSON.stringify(outcome)};}`);
+    await until("!$('#offerDialog').hidden&&$('#offerDialogCard .tp-title')?.textContent==='交易未达成'", 3000);
+    assert.equal(await run("$('#offerDialogCard .tp-subtitle').textContent"), '所有受邀玩家均已拒绝');
+    assert.equal(await run("$('#offerDialogCard .tp-own-actions .tp-own-btn').textContent"), '关闭');
+    await screenshot('offer-result-rejected-desktop');
+    // Clicking inside the result card keeps it open; 关闭 closes and remembers the outcome.
+    const insideCard = await run(`(()=>{const r=$('#offerDialogCard').getBoundingClientRect();return [r.x+r.width/2, r.y+r.height/2]})()`);
+    assert.equal(await run(`document.elementFromPoint(${insideCard[0]},${insideCard[1]}).closest('#offerDialogCard')!==null`), true, 'center point is inside the result card');
+    await clickAt(...insideCard);
+    assert.equal(await run('$("#offerDialog").hidden'), false, 'clicking inside the result keeps it open');
+    await clickEl('#offerDialogCard .tp-own-actions .tp-own-btn');
+    assert.deepEqual(await run('({dialog:$("#offerDialog").hidden,bar:$("#offerBar").hidden,barHtml:$("#offerBar").innerHTML})'), { dialog: true, bar: true, barHtml: '' }, 'closed result leaves no persistent bar');
+    await run('render()');
+    assert.equal(await run('$("#offerDialog").hidden'), true, 'render() does not reopen the closed result');
+    await patchState("n=>{n.serverNow=n.serverNow+1000;}");
+    assert.equal(await run('$("#offerDialog").hidden'), true, 'next snapshot does not reopen the closed result (remembered by at)');
+    // Escape on the result is the capture handler: dismissOfferDialog sets outcomeDismissedAt
+    // (so a re-render stays closed).
+    await patchState(`n=>{n.offer=${JSON.stringify(offer)};n.lastOffer=null;}`);
+    await until("!$('#offerDialog').hidden", 3000);
+    await patchState(`n=>{n.offer=null;n.lastOffer=${JSON.stringify({ ...outcome, at: outcomeAt + 5000 })};}`);
+    await until("$('#offerDialogCard .tp-title')?.textContent==='交易未达成'&&!$('#offerDialog').hidden", 3000);
+    await press('Escape', 27);
+    assert.equal(await run('$("#offerDialog").hidden'), true, 'Escape closes a rejected result too');
+    await patchState("n=>{n.serverNow=n.serverNow+1000;}");
+    assert.equal(await run('$("#offerDialog").hidden'), true, 'Escape-dismissed result stays closed across snapshots');
+    // Accepted outcome: lastOffer acceptedBy = viewer 0 -> title 交易已成交; close hides it.
+    await patchState(`n=>{n.offer=${JSON.stringify(offer)};n.lastOffer=null;}`);
+    await until("!$('#offerDialog').hidden", 3000);
+    const accepted = { ...offer, acceptedBy: 0, rejected: [], targets: [], at: outcomeAt + 9000 };
+    await patchState(`n=>{n.offer=null;n.lastOffer=${JSON.stringify(accepted)};}`);
+    await until("!$('#offerDialog').hidden&&$('#offerDialogCard .tp-title')?.textContent==='交易已成交'", 3000);
+    assert.match(await run("$('#offerDialogCard .tp-subtitle').textContent"), /你接受了 交互基线 的交易|接受了交易/);
+    await screenshot('offer-result-accepted-desktop');
+    await clickEl('#offerDialogCard .tp-own-actions .tp-own-btn');
+    assert.deepEqual(await run('({dialog:$("#offerDialog").hidden,bar:$("#offerBar").hidden})'), { dialog: true, bar: true }, 'accepted result closed leaves no bar');
+    // 查看提案 semantics for an active outgoing offer (dismissed -> bar -> primary reopens).
+    await patchState(`n=>{n.offer=${JSON.stringify(offer)};n.lastOffer=null;}`);
+    await until("!$('#offerDialog').hidden", 3000);
+    await clickEl('#offerDialogCard .tp-own-actions .tp-own-btn:not(.danger)');
+    assert.equal(await run("$('#offerBar button.primary').textContent"), '查看提案');
+    await clickEl('#offerBar button.primary');
+    await until("!$('#offerDialog').hidden&&document.activeElement===$('#offerDialogCard')", 2000);
+    assert.equal(await run('$("#offerBar").hidden'), true, 'overlay open after 查看提案 hides the bar');
+    await run('dismissOfferDialog()');
+    await run('window.__commands=[];');
+    assert.equal((await commands()).length, 0, 'dismiss/reopen only re-renders locally (no protocol command)');
+    await press('Escape', 27);
+    await patchState("n=>{n.offer=null;n.lastOffer=null;}");
+    await run('reopenOfferDialog()');
+    assert.equal(await run('$("#offerDialog").hidden'), true, 'no offer/lastOffer shows no overlay');
   });
+
   await scenario('5. development card dialog: states, hover, keyboard, touch long-press, cleanup', async () => {
     await patchState("n=>{n.current=n.viewer;n.phase='play';n.rolled=true;n.eventPending=false;n.roadBuildLeft=0;n.devPlayed=false;n.cards={knight:2,road:1,year:0,mono:0,fresh:['knight']};n.legal={...n.legal,canPlayRoad:true};}");
     await clearToasts();
@@ -409,9 +542,22 @@ try {
     await until("modalKind==='cards'&&!$('#modal').hidden&&document.querySelectorAll('.dev-card').length>0", 3000);
     await until("document.activeElement===$('#modalCard')");
     await until("[...document.querySelectorAll('.dev-card-art img')].every(i=>i.complete&&i.naturalWidth>0)");
-    const cards = await run(`[...document.querySelectorAll('.dev-card')].map(c=>({type:c.dataset.dev,status:c.querySelector('.dev-tooltip small').textContent,button:c.querySelector('.dev-card>button:last-child').getAttribute('aria-disabled')}))`);
+    // The card list is whatever the current snapshot's S.cards holds (real hand may contain a
+    // fresh purchase or not). Availability is a pure function of the displayed S.cards and
+    // turn: derive the expected status/aria from it and compare with the rendered card.
+    const cards = await run(`[...document.querySelectorAll('.dev-card')].map(c=>({type:c.dataset.dev,status:c.querySelector('.dev-tooltip small').textContent,disabled:c.querySelector('.dev-card>button:last-child').getAttribute('aria-disabled')}))`);
+    const expected = await run(`(()=>{
+      const t=S.players[S.viewer], c=S.cards||{}, fresh=c.fresh||[], turn=S.viewer===S.current&&S.phase==='play';
+      const label={knight:'骑士发展卡：移动强盗，并从相邻玩家处抢一张资源。',road:'筑路工发展卡：免费修建两段道路，不需要消耗资源。',year:'丰收之年发展卡：从银行选择两张资源，可以选同一种。',mono:'垄断之年发展卡：选一种资源，收取其他所有玩家手中的该资源。'};
+      return Object.entries({knight:c.knight,road:c.road,year:c.year,mono:c.mono}).filter(([,n])=>n>0).map(([type,n])=>{
+        const ready=n-fresh.filter(x=>x===type).length;
+        const reason=!turn?'等待自己的回合':S.eventPending||S.roadBuildLeft?'先完成当前事件':S.devPlayed?'本回合已使用发展卡':!ready?'新购入 · 下回合可用':type==='road'&&!S.legal?.canPlayRoad?'暂无可修建的道路':'';
+        return [type,reason||'可用 '+ready+' 张',String(!!reason)];
+      });
+    })()`);
     assert.ok(cards.length > 0, 'dialog lists owned action cards');
-    for (const c of cards) assert.equal(c.button, c.status === '新购入 · 下回合可用' || c.status === '本回合已使用发展卡' || c.status === '等待自己的回合' || c.status === '暂无可修建的道路' || c.status === '先完成当前事件' || c.status === '' ? c.button : c.button, 'aria-disabled defined');
+    assert.deepEqual(cards.map(c=>[c.type,c.status,c.disabled]).sort(), expected.sort(), 'fresh purchase unavailable; older cards playable; disabled styling matches aria-disabled; status matches snapshot availability');
+    const statuses = cards.map(c=>c.status).join('|');
     assert.equal(await run("getComputedStyle(document.querySelector('.dev-tooltip')).visibility"), 'hidden', 'explanations start hidden');
     // Hover: one explanation follows the hovered card and hides on leave.
     const artCount = await run("document.querySelectorAll('.dev-card .dev-card-art').length");
@@ -426,11 +572,21 @@ try {
       await screenshot('devcards-hover-desktop');
       await mouse('mouseMoved', 5, 5);
       await until("document.querySelectorAll('.dev-card.is-explaining').length===0", 3000);
-      // Keyboard path: :focus-visible opens the explanation when a card art receives keyboard focus.
-      await run("document.activeElement?.blur();document.querySelector('.dev-card .dev-card-art').focus()");
-      await run("document.querySelector('.dev-card .dev-card-art').dispatchEvent(new FocusEvent('focusin',{bubbles:true}))");
-      // The keyboard listener is a focusin on the art (legacy), verify it does not throw and state is coherent.
-      assert.equal(typeof (await run("document.querySelector('.dev-card .dev-card-art').matches(':focus-visible')")), 'boolean');
+      // Keyboard path: focus the road play button with the mouse-free programmatic focus and
+      // press Shift+Tab backwards onto the card art; the browser marks the focus-visible
+      // focus ring and the legacy card CSS :focus-visible rule shows the tooltip.
+      // Use the first card that exists in the current list (the real hand may lack road).
+      const kType = await run("document.querySelector('.dev-card').dataset.dev");
+      const kSel = `.dev-card[data-dev="${kType}"]`;
+      await run(`document.activeElement?.blur();document.querySelector('${kSel} > button:last-child').focus()`);
+      await press('Tab', 9, 8);
+      await until(`document.activeElement===document.querySelector('${kSel} .dev-card-art')`, 2000);
+      await until(`getComputedStyle(document.querySelector('${kSel} .dev-tooltip')).visibility==='visible'||document.querySelector('${kSel}').classList.contains('is-explaining')`, 3000).catch(() => {});
+      const roadFocus = await run(`({focused:document.activeElement.matches('${kSel} .dev-card-art'),visible:getComputedStyle(document.querySelector('${kSel} .dev-tooltip')).visibility,explained:document.querySelector('${kSel}').classList.contains('is-explaining'),fv:document.querySelector('${kSel} .dev-card-art').matches(':focus-visible')})`);
+      // Baseline fact: the tooltip is revealed either by the card class or by the CSS
+      // :focus-visible rule (both render it visible); T1 must preserve the visible effect.
+      assert.equal(roadFocus.focused, true, 'road card art receives keyboard focus');
+      assert.equal(roadFocus.visible === 'visible' || roadFocus.explained, true, 'keyboard focus reveals the explanation (class or :focus-visible CSS)');
     }
     // Touch emulation: a moving press and a cancelled press never open the explanation.
     await viewport(390, 844, true);
@@ -513,28 +669,32 @@ try {
     assert.deepEqual(await actCalls(), [], 'selecting and dismissing attempts send nothing');
     // Confirm: submit the exact resource-count payload once; the legacy dialog stays visible
     // until the authoritative snapshot clears it (no optimistic close).
-    await run("window.__commands.length=0;window.__gatedFor='discard'");
+    await run("window.__commands=[];window.__hold={discard:true};");
     const expected = { wood: auto.filter(k => k.startsWith('wood-')).length, brick: 0, sheep: auto.filter(k => k.startsWith('sheep-')).length, wheat: auto.filter(k => k.startsWith('wheat-')).length, ore: 0 };
     await spy();
-    await clickEl('#discOk');
-    assert.deepEqual(await actCalls(), [{ type: 'discard', res: expected }], 'discard payload is the per-resource count of the selected cards');
-    await run("$('#discOk').click()");
-    assert.equal(await run('window.__commands.filter(c=>c.command===true).length'), 1, 'exactly one discard command reached the session');
-    assert.equal(await run('window.__commands.filter(c=>c.command===true).length'), 1, 'exactly one discard command reached the session');
+    // Two real DOM clicks at the confirm button center while the first discard is held
+    // unconfirmed: the second click must be refused by the gate (no second command).
+    const okPoint = await rectCenter('#discOk');
+    await clickAt(...okPoint);
+    await clickAt(...okPoint);
+    assert.deepEqual(await actAttempts(), [[{ type: 'discard', res: expected }, true], [{ type: 'discard', res: expected }, false]], 'first confirm forwards the exact count payload; double click attempt is refused by the gate');
+    assert.equal((await commands()).length, 1, 'exactly one discard command reached the session');
+    // Baseline: the legacy discard confirm does not close optimistically; the dialog stays
+    // visible with the selection until an authoritative snapshot arrives.
+    assert.deepEqual(await run('({hidden:$("#modal").hidden,kind:modalKind,selected:$("#dSelected").textContent})'), { hidden: false, kind: 'discard', selected: '3' }, 'dialog stays open with selection while the command is unconfirmed');
+    // Release the held command through the bridge; then restore `actionPending` to the
+    // gated state by delivering the next scripted snapshot (the real server reply may have
+    // already reset it; either way the dialog is closed only by the snapshot below).
     await run('window.__releaseGate()');
-    // Release-and-wait: the real server rejects this dialog-only payload (resources changed),
-    // which proves the dialog is gated by the authoritative snapshot, not dismissed locally.
-    await until("$('#toasts').textContent.includes('你没有这么多资源')||S.players[S.viewer].needDiscard===false", 5000);
-    assert.ok(await run("$('#toasts').children.length>0"), 'the snapshot-only discard dialog is not confirmed locally; the server answers the stale submission');
-    // Whether the real snapshot still needs a discard decides the open state; in our fixture the
-    // real server state has no pending discard, so its snapshot may close the dialog. The local
-    // fixture dialog is not dismissed without a snapshot: assert it stayed open until the reply.
-    // dialog may already be closed by an authoritative snapshot; check consistent state
-    assert.ok(await run('true'));
-    // The authoritative snapshot clearing the need closes the silent dialog without a click.
+    // The real server reply may already arrive here (it does not need a discard and its
+    // snapshot can close the dialog); wait for that authoritative snapshot before driving
+    // the explicit clearing snapshot below.
+    await until("S.players[S.viewer].needDiscard===false", 3000).catch(() => {});
+    // The authoritative snapshot clearing the need closes the dialog silently (no click).
     await patchState("n=>{n.discardCount=0;n.pending=false;n.eventPending=false;const p=n.players[n.viewer];p.needDiscard=false;p.res={wood:2,brick:0,sheep:0,wheat:2,ore:0};p.total=4;}");
     await run('renderModals()');
     assert.deepEqual(await run('({hidden:$("#modal").hidden,kind:modalKind})'), { hidden: true, kind: null }, 'a snapshot without needDiscard closes the discard dialog silently');
+    await until("actionPending===false", 3000).catch(() => {});
   });
 
   await scenario('7. steal dialog close policy: Escape does not close, backdrop closes, rerender reopens', async () => {
@@ -565,7 +725,7 @@ try {
     assert.deepEqual(await run('({hidden:$("#modal").hidden,kind:modalKind})'), { hidden: false, kind: 'steal' }, 'the next snapshot reopens the mandatory steal dialog');
     await screenshot('steal-desktop');
     // Choosing a target sends the exact act payload.
-    await run("window.__commands.length=0;window.__gatedFor='steal'");
+    await run("window.__commands=[];window.__hold={steal:true};");
     await clickEl('#modalCard .stealbtn');
     assert.deepEqual(await actCalls(), [{ type: 'steal', from: 1 }], 'steal payload names the target seat');
     assert.equal(await run('$("#modal").hidden'), true, 'choosing a target closes the dialog');
