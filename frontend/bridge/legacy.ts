@@ -10,6 +10,8 @@ interface Presentation {
   beforeSnapshot(previous: GameSnapshot | null, next: GameSnapshot): void
   afterSnapshot(previous: GameSnapshot | null, next: GameSnapshot): void
   resetGame(): void
+  openCards(): void
+  closeModal(): void
   showRoom(next: PublicRoom): void
   renderBotProgress(): void
   connectionStatus(label: string, offline: boolean): void

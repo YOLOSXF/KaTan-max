@@ -340,7 +340,7 @@ try{
   await touch('touchStart',[{x:buildTap[0],y:buildTap[1],id:1}]);await touch('touchEnd',[]);await pause(140);
   assert.equal(await run('pickMode'),'road','short tap still selects the build action');
   await run(`S=JSON.parse(${JSON.stringify(snapshot)});render()`);
-  await run("$('#toasts').replaceChildren();S.cards={knight:1,road:1,year:1,mono:1,fresh:['mono']};me().dev.vp=1;openCards()");
+  await run("$('#toasts').replaceChildren();S.cards={knight:1,road:1,year:1,mono:1,fresh:['mono']};me().dev.vp=1;$('#handTray .hand-dev').click()");
   await until("document.querySelectorAll('.dev-card').length===4&&[...document.querySelectorAll('.dev-card-art img')].every(i=>i.complete&&i.naturalWidth===392&&i.naturalHeight===526)&&[...document.querySelectorAll('.dev-deck-art')].every(i=>i.complete&&i.naturalWidth===240&&i.naturalHeight===322)");
   assert.equal(await run("$('#modal').hidden"),false);
   assert.equal(await run("new Set([...document.querySelectorAll('.dev-card-art img')].map(i=>i.getAttribute('src'))).size"),4,'each development type uses its own card art');
@@ -499,6 +499,9 @@ try{
   prodAfter.players[1].total+=2;prodAfter.players[2].total+=1;
   await run(`ws.onmessage({data:JSON.stringify({type:'state',state:${JSON.stringify(prodBase)}})})`);
   await run(`ws.onmessage({data:JSON.stringify({type:'state',state:${JSON.stringify(prodAfter)}})})`);
+  assert.deepEqual(await run(`[me().res.${prodHexA.resource},me().total,S.players[1].total]`),
+    [prodAfter.players[0].res[prodHexA.resource],prodAfter.players[0].total,prodAfter.players[1].total],
+    'all authoritative grants are already present while presentation waits for arrival');
   assert.equal(await run("productionFx?.started===true"),false,'resource animation waits for the dice to return');
   assert.equal(await run(`$('#handTray .hand-card.res-${prodHexA.resource} .hand-count').textContent`),String(prodBase.players[0].res[prodHexA.resource]),'hand count stays at the pre-roll value during dice animation');
   assert.equal(await run(`document.querySelector('#playerCards .pcard[data-player-index="1"] .pcard-details span:nth-child(3)').textContent`),`手牌 ${prodBase.players[1].total}`);
@@ -585,7 +588,10 @@ try{
   crowded.log=Array.from({length:50},(_,i)=>({name:'系统',text:'布局检查日志 '+i}));
   crowded.log.push({name:'最高 AI',color:crowded.players[1].color,kind:'bot-thought',text:'看过建造位置后，觉得继续修路先等等：现在更需要直接争取分数，于是选择升级城市。'});
   await viewport(1280,720);
-  await run(`S=${JSON.stringify(serialize(crowded,crowded.players[0].id))};render();$('#diceStats').hidden=false;renderStats();$('#side').scrollTop=$('#side').scrollHeight;$('#log').scrollTop=$('#log').scrollHeight`);
+  await run(`S=${JSON.stringify(serialize(crowded,crowded.players[0].id))};render();$('#diceStats').hidden=false;renderStats()`);
+  // Scroll against the eight-seat layout after Vue has patched the roster.
+  await until("$('#playerCards').children.length===8");
+  await run(`$('#side').scrollTop=$('#side').scrollHeight;$('#log').scrollTop=$('#log').scrollHeight`);
   assert.equal(await run("(()=>{const s=$('#side').getBoundingClientRect();return ['#handTray','#actionbar'].every(id=>$(id).getBoundingClientRect().right<=s.left+1)&&s.bottom<=innerHeight})()"),true,'desktop controls never overlap sidebar');
   assert.equal(await run("(()=>{const e=$('#log').lastElementChild,r=e.getBoundingClientRect();return r.bottom<=innerHeight&&document.elementFromPoint(r.x+10,r.y+r.height/2)?.closest('#log')!==null})()"),true,'last log remains visible with eight players and statistics');
   assert.equal(await run("document.querySelectorAll('#log .bot-thought').length"),1,'agent summary uses its own visible log style');
@@ -610,8 +616,10 @@ try{
   assert.equal(await run("parseFloat(getComputedStyle($('.pcard-metrics strong')).fontSize)>parseFloat(getComputedStyle($('.pcard-details')).fontSize)"),true,'resource hand count is secondary');
   await viewport(1440,960);await run("$('#diceStats').hidden=true;$('#side').scrollTop=0;render()");await screenshot('players-contrast-desktop');
   const nextSeat=await run('(activePlayer()+3)%S.players.length');
+  await run(`window.nextAvatar=$('#playerCards [data-player-index="${nextSeat}"] .avatar')`);
   await run(`$('#playerCards').scrollTop=$('#playerCards').scrollHeight;S.current=${nextSeat};render()`);
   assert.deepEqual(await run("[...$('#playerCards').children].map(card=>Number(card.dataset.playerIndex))"),[nextSeat,...Array.from({length:8},(_,i)=>i).filter(i=>i!==nextSeat)],'turn actor moves first without changing seat identities');
+  assert.equal(await run("$('#playerCards').firstElementChild.querySelector('.avatar')===window.nextAvatar"),true,'actor reordering preserves the original avatar node');
   assert.equal(await run("$('#playerCards').firstElementChild.getAttribute('aria-current')"),'true');
   assert.equal(await run("[...$('#playerCards').children].some(card=>card.getAnimations().some(animation=>animation.effect.getKeyframes().some(frame=>String(frame.transform||'').startsWith('translateY('))))"),true,'turn change animates card travel');
   await pause(180);await screenshot('players-turn-moving');await pause(720);
