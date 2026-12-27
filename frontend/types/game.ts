@@ -96,7 +96,7 @@ export interface BotProgress {
   tool?: BotTool
 }
 
-interface GameLog {
+export interface GameLogEntry {
   t: number
   seat: number | null
   color: string | null
@@ -159,7 +159,7 @@ export interface GameSnapshot {
   stealPending: boolean
   needMoveRobber: boolean
   stealFrom: number[]
-  log: GameLog[]
+  log: GameLogEntry[]
   history: PublicEvent[]
   cards: (Omit<Record<Development, number>, 'vp'> & { fresh: Development[] }) | null
   legal: LegalActions | null

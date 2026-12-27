@@ -18,7 +18,6 @@ interface Presentation {
   afterSnapshot(previous: GameSnapshot | null, next: GameSnapshot): void
   resetGame(): void
   showRoom(next: PublicRoom): void
-  renderBotProgress(): void
   disconnected(): void
   error(message: string): void
   toast(message: string): void
@@ -108,8 +107,8 @@ function onMessage(message: ServerMessage) {
       break
     }
     case 'bot-progress':
+      // State only: BotProgress.vue subscribes to the botProgress ref directly.
       updateBotProgress(message)
-      view.renderBotProgress()
       break
     case 'error':
       view.error(message.msg)
