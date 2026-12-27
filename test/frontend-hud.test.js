@@ -163,3 +163,122 @@ test('hud: in-place fixture edits still reach the computed via notifySnapshot', 
   assert.equal(duration.value, '00:00:01')
   hud.setSnapshot(null)
 })
+
+// Phase 4 T2: sidebar goal, achievement badges, bank reserves and dice statistics.
+// Pure helpers over the canonical snapshot plus the single-writer panel toggles.
+
+test('hud: sidebar goal counts players and target VP; empty snapshot is blank', () => {
+  assert.equal(hud.sidebarGoal(null), '')
+  assert.equal(hud.sidebarGoal(snapshot()), '2 位玩家 · 目标 10 分')
+  assert.equal(hud.sidebarGoal(snapshot({ settings: { mapSize: 'small', targetVP: 12, startBonus: 'none', actionSeconds: 30 } })), '2 位玩家 · 目标 12 分')
+})
+
+test('hud: badge rows keep server holders as-is with waiting fallbacks', () => {
+  const none = hud.badgeRows(snapshot({ longest: { holder: null, len: 0, name: null }, army: { holder: null, count: 0, name: null } }))
+  assert.deepEqual(none, { road: '等待 5 段连路', army: '等待 3 张骑士' })
+  // Holder changes and ties are decided by the server; the view never re-judges.
+  const held = hud.badgeRows(snapshot({
+    longest: { holder: 1, len: 7, name: '乙' },
+    army: { holder: 0, count: 3, name: '甲' },
+  }))
+  assert.deepEqual(held, { road: '乙 · 7 段', army: '甲' })
+  // Empty names fall back to the waiting texts.
+  const lenOnly = hud.badgeRows(snapshot({ longest: { holder: null, len: 0, name: '' }, army: { holder: null, count: 0, name: '' } }))
+  assert.deepEqual(lenOnly, { road: '等待 5 段连路', army: '等待 3 张骑士' })
+})
+
+test('hud: bank rows use resource order/names, actual 0 stays 0, missing bank defaults to 29', () => {
+  assert.equal(hud.BANK_SIZE, 29)
+  const state = snapshot({ bank: { wood: 0, brick: 29, sheep: 3, wheat: 12, ore: 0 } })
+  const rows = hud.bankRows(state)
+  assert.deepEqual(rows.map(r => r.resource), ['wood', 'brick', 'sheep', 'wheat', 'ore'])
+  assert.deepEqual(rows.map(r => r.count), [0, 29, 3, 12, 0])
+  assert.deepEqual(rows.map(r => r.title), ['木材剩余 0 张', '砖块剩余 29 张', '羊毛剩余 3 张', '小麦剩余 12 张', '矿石剩余 0 张'])
+  // Nullish default only: a missing bank (or missing entry) uses the 29-card stock.
+  const missing = hud.bankRows(snapshot({ bank: undefined }))
+  assert.deepEqual(missing.map(r => r.count), [29, 29, 29, 29, 29])
+  const partial = hud.bankRows(snapshot({ bank: { wood: 0 } }))
+  assert.deepEqual(partial.map(r => r.count), [0, 29, 29, 29, 29])
+})
+
+test('hud: dice rows cover 2-12 with one-decimal percent and independent theoretical marks', () => {
+  const empty = hud.diceRows({})
+  assert.equal(empty.total, 0)
+  assert.equal(empty.rows.length, 11)
+  assert.deepEqual(empty.rows.map(r => r.n), [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12])
+  for (const row of empty.rows) {
+    assert.equal(row.count, 0)
+    assert.equal(row.percent, '0.0')
+    assert.equal(row.fill, 0)
+    assert.ok(Number.isFinite(row.mark) && row.mark > 0, 'theoretical mark exists with no rolls')
+  }
+  const dist = hud.diceRows({ 6: 1, 7: 2, 8: 1 })
+  assert.equal(dist.total, 4)
+  const byN = Object.fromEntries(dist.rows.map(r => [r.n, r]))
+  assert.equal(byN[6].percent, '25.0')
+  assert.equal(byN[7].percent, '50.0')
+  assert.equal(byN[8].percent, '25.0')
+  assert.equal(byN[2].percent, '0.0')
+  assert.equal(byN[6].hot, true)
+  assert.equal(byN[8].hot, true)
+  assert.equal(byN[7].hot, false)
+  // The theoretical line does not depend on the tally.
+  for (const n of [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]) {
+    assert.equal(byN[n].mark, empty.rows.find(r => r.n === n).mark)
+  }
+  assert.equal(byN[7].mark, 16.67 * 5)
+  // Bar width is capped at 100% even when one number dominates.
+  const allSeven = hud.diceRows({ 7: 4 })
+  const seven = allSeven.rows.find(r => r.n === 7)
+  assert.equal(seven.percent, '100.0')
+  assert.equal(seven.fill, 100)
+  // Missing/undefined tally behaves like an empty one.
+  assert.deepEqual(hud.diceRows(undefined), empty)
+  assert.deepEqual(hud.diceRows(null), empty)
+})
+
+test('hud: statsOpen and infoOpen toggles are single-writer reactive state', () => {
+  hud.setStatsOpen(false)
+  hud.setInfoOpen(false)
+  assert.equal(hud.statsOpen.value, false)
+  assert.equal(hud.infoOpen.value, false)
+  // Desktop-width opening never touches the drawer.
+  hud.toggleStatsPanel(() => false)
+  assert.equal(hud.statsOpen.value, true)
+  assert.equal(hud.infoOpen.value, false)
+  // Closing stats never forces the drawer closed.
+  hud.setInfoOpen(true)
+  hud.toggleStatsPanel(() => false)
+  assert.equal(hud.statsOpen.value, false)
+  assert.equal(hud.infoOpen.value, true)
+  // Opening at <=900px with a closed drawer also expands the drawer.
+  hud.toggleStatsPanel(() => true)
+  assert.equal(hud.statsOpen.value, true)
+  assert.equal(hud.infoOpen.value, true)
+  // The mobile button toggles the drawer independently of the stats panel.
+  hud.toggleInfoPanel()
+  assert.equal(hud.infoOpen.value, false)
+  assert.equal(hud.statsOpen.value, true, 'closing the drawer does not close stats')
+  hud.toggleInfoPanel()
+  assert.equal(hud.infoOpen.value, true)
+  hud.setStatsOpen(false)
+  hud.setInfoOpen(false)
+})
+
+test('hud: dice view follows the latest snapshot while stats stay closed', () => {
+  hud.setStatsOpen(false)
+  const first = snapshot({ bank: { wood: 5, brick: 5, sheep: 5, wheat: 5, ore: 5 }, tally: {} })
+  hud.setSnapshot(first)
+  const rows = hud.diceRowsComputed()
+  assert.equal(rows.value.total, 0)
+  // State keeps arriving while the panel is closed; reopening reads the latest.
+  const next = snapshot({ tally: { 6: 1, 7: 2, 8: 1 } })
+  hud.setSnapshot(next)
+  assert.equal(rows.value.total, 4)
+  assert.equal(rows.value.rows.find(r => r.n === 7).percent, '50.0')
+  // A new game resets the tally view without any panel interaction.
+  hud.setSnapshot(snapshot({ id: 'g2', tally: {} }))
+  assert.equal(rows.value.total, 0)
+  hud.setSnapshot(null)
+  assert.equal(rows.value.total, 0)
+})

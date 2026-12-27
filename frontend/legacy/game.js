@@ -6,27 +6,22 @@ const IC = { wood: '🌲', brick: '🧱', sheep: '🐑', wheat: '🌾', ore: '�
 const HEXC = { wood: '#33513e', brick: '#96523f', sheep: '#6b8a55', wheat: '#b3934a', ore: '#66707e', desert: '#a89068' };
 const DEV = { knight: ['骑士', '🛡️'], vp: ['胜利点', '⭐'], road: ['筑路工', '🛤️'], year: ['丰收之年', '🌻'], mono: ['垄断之年', '🏦'] };
 const DICEU = ['', '⚀', '⚁', '⚂', '⚃', '⚄', '⚅'];
-const BANK_SIZE = 29;
 const {
   playerColor, displayTotal, turnActionReason,
 } = window.katanBridge;
 const botCatalogReady = window.katanLobby.catalogReady;
-const EXP = { 2: 2.78, 3: 5.56, 4: 8.33, 5: 11.11, 6: 13.89, 7: 16.67, 8: 13.89, 9: 11.11, 10: 8.33, 11: 5.56, 12: 2.78 };
 
 const ICON_PATHS = {
-  road: '<path d="m5 20 4-16m6 0 4 16M12 5v3m0 3v3m0 3v3"/>',
   settlement: '<path d="m3 11 9-8 9 8M5 10v11h14V10M9 21v-7h6v7"/>',
   city: '<path d="M3 21V9h7v12M10 21V3h10v18M1 21h22M6 12v2m0 3v1M14 7h2m-2 4h2m-2 4h2"/>',
   cards: '<rect x="7" y="3" width="13" height="17" rx="2"/><path d="M7 6H4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h11M13.5 7l3 4-3 4-3-4Z"/>',
   trade: '<path d="M3 7h17l-4-4m5 14H4l4 4M20 7l-4 4M4 17l4-4"/>',
   end: '<path d="M4 12h16m-6-6 6 6-6 6"/>',
-  knight: '<path d="m12 3 8 3v6c0 5-8 9-8 9s-8-4-8-9V6ZM12 7v9M8 11h8"/>',
   wheat: '<path d="M12 21V3M12 9c-5 0-7-3-6-6 4 0 6 3 6 6Zm0 5c5 0 7-3 6-6-4 0-6 3-6 6Zm0 5c-5 0-7-3-6-6 4 0 6 3 6 6Z"/>',
   mono: '<path d="m3 8 9-5 9 5H3Zm0 13h18M5 10v8m7-8v8m7-8v8"/>',
   dice: '<rect x="3" y="3" width="18" height="18" rx="4"/><circle cx="8" cy="8" r="1"/><circle cx="16" cy="8" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="8" cy="16" r="1"/><circle cx="16" cy="16" r="1"/>'
 };
 function icon(type) { return `<svg class="icon" viewBox="0 0 24 24" aria-hidden="true">${ICON_PATHS[type] || ICON_PATHS.cards}</svg>`; }
-function resourceIcon(r) { return `<img class="resource-icon" src="/assets/resources/${r}.webp" alt="${CN[r]}" draggable="false" onerror="this.onerror=null;this.src='/assets/${r}.svg'"/>`; }
 // 底部建设选项的水彩成本卡：icon 用于按钮，card 用于悬停/长按预览。
 const BUILD_ART = {
   road: { icon:'/assets/ui/build-road-icon.webp', card:'/assets/ui/build-road.webp', alt:'道路建造成本：木材 1、砖块 1' },
@@ -167,13 +162,10 @@ function showGame() {
 }
 function me() { return S && S.viewer >= 0 ? S.players[S.viewer] : null; }
 
-// T1: the header, banner, single #turnTimer, #boardSubtitle and #gameDuration
-// are Vue-owned (GameHeader/TurnBanner/GameDuration) and read the shared clock.
-// The classic page keeps only the sidebar goal line until T2 and the static
-// dice refresh below (reconnect must restore faces without breaking animation).
-function renderGameGoal() {
-  $('#gameGoal').textContent = `${S.players.length} 位玩家 · 目标 ${S.settings.targetVP} 分`;
-}
+// T1/T2: the header, banner, single #turnTimer, #boardSubtitle, #gameDuration,
+// sidebar heading, badges, bank and dice statistics are Vue-owned and read the
+// shared state. The classic page keeps only the static dice refresh below
+// (reconnect must restore faces without breaking animation).
 function syncDiceStatic() {
   const stamp = S.dice?.when ?? null;
   if (!diceMotion && (stamp !== lastDiceStamp || !$('#diceView').innerHTML)) {
@@ -183,7 +175,6 @@ function syncDiceStatic() {
 }
 function render() {
   syncDiceStatic();
-  renderGameGoal();
   renderModals();
   const spectating = !me();
   if ($('#game').classList.contains('spectating') !== spectating) needResizeFit = true;
@@ -614,9 +605,9 @@ function launchNextProductionTokens(fx) {
   if (!fx.queue.length && fx.active === 0) finishProductionMotion(fx);
 }
 
+// T2: heading/badges/bank/stats are Vue-owned (GameSidebar + children). Until
+// T3 this transitional writer keeps only the log, deck counter and bot status.
 function renderSidebar() {
-  $('#badgeBar').innerHTML = `<div class="achievement">${icon('road')} 最长道路 · +2<b>${esc(S.longest.name || '等待 5 段连路')}${S.longest.len ? ' · ' + S.longest.len + ' 段' : ''}</b></div><div class="achievement">${icon('knight')} 最大骑士团 · +2<b>${esc(S.army.name || '等待 3 张骑士')}</b></div>`;
-  $('#bankBar').innerHTML = `<strong>银行储备 <span> / 每种共 ${BANK_SIZE} 张</span></strong>${RES.map(r => `<span title="${CN[r]}剩余 ${S.bank?.[r] ?? BANK_SIZE} 张">${resourceIcon(r)}${S.bank?.[r] ?? BANK_SIZE}</span>`).join('')}`;
   $('#deckLeft').textContent = `发展卡余 ${S.deckLeft}`;
   renderBotProgress();
   const log = $('#log'), nearTop = log.scrollTop < 45;
@@ -629,7 +620,6 @@ function renderSidebar() {
     return `<div class="logline ${thought ? 'bot-thought' : ''} ${fallback ? 'bot-fallback' : ''}">${thought ? '<span class="thought-tag">AI 决策摘要</span>' : fallback ? '<span class="thought-tag fallback-tag">规则接手</span>' : ''}<b style="color:${playerColor(l.color || '#7e8f69')}">${esc(l.name)}${l.seat ? ` · ${l.seat} 号` : ''}</b> ${esc(l.text)}${tools.length ? `<div class="thought-tools">${tools.map(tool => `<span>查验 ${BOT_TOOL_LABELS[tool]}</span>`).join('')}</div>` : ''}</div>`;
   }).join('');
   log.scrollTop = nearTop ? 0 : oldTop + log.scrollHeight - oldHeight;
-  renderStats();
 }
 function renderBotProgress() {
   const box = $('#botProgress');
@@ -639,30 +629,6 @@ function renderBotProgress() {
   box.hidden = false;
   box.innerHTML = `<div class="bot-progress-head"><span class="bot-progress-dot"></span><b style="color:${playerColor(player.color)}">${esc(player.name)} · ${botProgress.actor + 1} 号</b><span>${phase}…</span></div>${botProgress.tools.length ? `<div class="thought-tools">${botProgress.tools.map(tool => `<span>已查 ${BOT_TOOL_LABELS[tool]}</span>`).join('')}</div>` : '<small>正在整理公开局势和自己的短期目标</small>'}`;
 }
-$('#mobileInfoBtn').onclick = () => {
-  const open = $('#game').classList.toggle('info-open');
-  $('#mobileInfoBtn').setAttribute('aria-expanded', String(open));
-  $('#mobileInfoBtn').textContent = open ? '收起信息 ×' : '玩家与动态 ↑';
-};
-function renderStats() {
-  const box = $('#diceStats');
-  if (box.hidden) return;
-  const rolls = Object.values(S.tally || {}).reduce((a, b) => a + b, 0);
-  let rows = `<div style="font-size:12px;color:var(--muted);margin-bottom:6px">骰子统计（共 ${rolls} 次 · 白线 = 理论概率）</div>`;
-  for (let n = 2; n <= 12; n++) {
-    const c = S.tally?.[n] || 0;
-    const pct = rolls ? c / rolls * 100 : 0;
-    rows += `<div class="srow"><span>${n}${[6, 8].includes(n) ? '🔥' : ''}</span>
-      <span class="sbar"><span class="sfill" style="width:${Math.min(100, pct * 5)}%"></span><span class="smark" style="left:${EXP[n] * 5}%"></span></span>
-      <span>${pct.toFixed(1)}%</span></div>`;
-  }
-  box.innerHTML = rows;
-}
-// Transitional stats toggle (T1): GameHeader's single button event forwards
-// here until T2 moves the switch into shared state. No classic listener remains.
-// The click-time queries below run only on user activation, never at load.
-window.toggleStats = () => { $('#diceStats').hidden = !$('#diceStats').hidden; if (!$('#diceStats').hidden && matchMedia('(max-width:900px)').matches && !$('#game').classList.contains('info-open')) $('#mobileInfoBtn').click(); renderStats(); };
-
 function renderActionBar() {
   hideBuildPreview();
   const bar = $('#actionbar'), m = me();

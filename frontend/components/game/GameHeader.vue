@@ -1,14 +1,14 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { room } from '../../state/game'
-import { canEndAiGame, connectionView } from '../../state/hud'
+import { canEndAiGame, connectionView, toggleStatsPanel } from '../../state/hud'
 import { sendCommand } from '../../bridge/legacy'
 import { copyCurrentInviteLink } from '../../share'
 import TurnBanner from './TurnBanner.vue'
 
 // Vue owns the whole header content under the fixed header.game-header host.
-// The stats toggle stays a transitional forward to the classic window.toggleStats
-// until T2 moves it into shared state; there is exactly one button event.
+// The stats button is the single statsOpen writer entry: opening at <=900px
+// also expands a closed mobile drawer; closing never collapses the drawer.
 const connectionState = computed(() => connectionView())
 const endVisible = computed(() => canEndAiGame(room.value))
 
@@ -16,7 +16,7 @@ function openHelp() {
   window.katanDialogs.open('help')
 }
 function toggleStats() {
-  window.toggleStats?.()
+  toggleStatsPanel(() => matchMedia('(max-width:900px)').matches)
 }
 function endGame() {
   if (window.confirm('结束当前 AI 对局并返回准备房间？')) sendCommand({ type: 'endGame' })
