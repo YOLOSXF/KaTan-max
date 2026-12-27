@@ -139,24 +139,27 @@ try{
   }
   await until("S.phase==='play'");assert.ok(canvasClicks>=4);await viewport(1440,960);
   // 用孤立的时钟快照校验倒计时显示状态；真实超时推进由网络与规则测试覆盖。
-  const timerView=await run(`(()=>{
-    const saved={timers:S.timers,now:S.serverNow,at:clockReceivedAt};
-    const out={};
-    const timer=()=>$('#turnTimer');
-    S.timers=[{actor:S.viewer,kind:'turn',deadline:S.serverNow+65000}];
-    clockReceivedAt=performance.now();renderHeader();renderTurnTimer();
-    out.visible=!timer().hidden;out.ownLabel=timer().querySelector('.timer-label')?.textContent;out.ownValue=timer().querySelector('.timer-value')?.textContent;out.urgent1=timer().classList.contains('is-urgent');
-    S.timers=[{actor:S.viewer,kind:'discard',deadline:S.serverNow+9000}];
-    clockReceivedAt=performance.now();renderHeader();renderTurnTimer();
-    out.discardLabel=timer().querySelector('.timer-label')?.textContent;out.urgent=timer().classList.contains('is-urgent');
-    S.timers=[{actor:S.viewer,kind:'turn',deadline:S.serverNow-1}];
-    renderHeader();renderTurnTimer();out.expiredValue=timer().querySelector('.timer-value')?.textContent;out.expired=timer().classList.contains('is-expired');
-    S.timers=[{actor:(S.viewer+1)%S.players.length,kind:'turn',deadline:S.serverNow+30000}];
-    renderHeader();renderTurnTimer();out.otherLabel=timer().querySelector('.timer-label')?.textContent;
-    S.timers=[];renderHeader();renderTurnTimer();out.hidden=timer().hidden;
-    S.timers=saved.timers;S.serverNow=saved.now;clockReceivedAt=saved.at;renderHeader();renderTurnTimer();
-    return out;
-  })()`);
+  // T7: #turnTimer 由 Vue ActionTimer 渲染；改完快照后等待 Vue 提交/共享时钟 tick，再读 DOM。
+  const settled = () => run("new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(()=>r(true))))");
+  const timerNow = () => run(`(()=>{const t=document.querySelector('#turnTimer');return t?{hidden:t.hidden,label:t.querySelector('.timer-label')?.textContent||'',value:t.querySelector('.timer-value')?.textContent||'',urgent:t.classList.contains('is-urgent'),expired:t.classList.contains('is-expired')}:null})()`);
+  await run("window.__t7Timers=S.timers; S.timers=[{actor:S.viewer,kind:'turn',deadline:displayServerNow()+65000}]; renderHeader(); renderTurnTimer(); 'ok'");
+  await until("document.querySelector('#turnTimer')?.getClientRects().length>0 && /^01:0[45]$/.test(document.querySelector('#turnTimer .timer-value')?.textContent||'')");
+  let t = await timerNow();
+  const timerView={visible:!t.hidden,ownLabel:t.label,ownValue:t.value,urgent1:t.urgent};
+  await run("S.timers=[{actor:S.viewer,kind:'discard',deadline:displayServerNow()+9000}]; renderHeader(); renderTurnTimer(); 'ok'");
+  await until("document.querySelector('#turnTimer .timer-label')?.textContent==='你的弃牌' && document.querySelector('#turnTimer')?.classList.contains('is-urgent')");
+  t = await timerNow(); timerView.discardLabel=t.label; timerView.urgent=t.urgent;
+  await run("S.timers=[{actor:S.viewer,kind:'turn',deadline:displayServerNow()-1}]; renderHeader(); renderTurnTimer(); 'ok'");
+  await until("document.querySelector('#turnTimer .timer-value')?.textContent==='00:00' && document.querySelector('#turnTimer')?.classList.contains('is-expired')");
+  t = await timerNow(); timerView.expiredValue=t.value; timerView.expired=t.expired;
+  await run("S.timers=[{actor:(S.viewer+1)%S.players.length,kind:'turn',deadline:displayServerNow()+30000}]; renderHeader(); renderTurnTimer(); 'ok'");
+  await until("document.querySelector('#turnTimer .timer-label')?.textContent && !document.querySelector('#turnTimer .timer-label').textContent.startsWith('你的')");
+  timerView.otherLabel=(await timerNow()).label;
+  await run("S.timers=[]; renderHeader(); renderTurnTimer(); 'ok'");
+  await until("document.querySelector('#turnTimer')?.hidden===true && document.querySelector('#turnTimer')?.getClientRects().length===0");
+  timerView.hidden=(await timerNow()).hidden;
+  await run("S.timers=window.__t7Timers; renderHeader(); renderTurnTimer(); 'ok'");
+  await settled();
   assert.equal(timerView.visible,true,'countdown is visible for an active clock');
   assert.equal(timerView.ownLabel,'你的回合');
   assert.match(timerView.ownValue,/^01:0[45]$/,'countdown is rendered as mm:ss from the server deadline');
@@ -234,7 +237,7 @@ try{
   await until('!S.eventPending');await screenshot('game-dice');
   const tradeRes=await run('Object.entries(me().res).find(([,n])=>n>0)?.[0]');
   if(tradeRes){await run(`act({type:'offerTrade',give:{${tradeRes}:1},want:{ore:29},targets:[1,2]})`);await until('S.log.some(l=>l.text.includes("均已拒绝"))');assert.equal(await run('S.offer'),null);}
-  await run('openTrade()');await screenshot('trade-desktop');await run('closeModal()');
+  await run('openTrade()');await until("$('#modalCard .trade-grid')?.getClientRects().length");await screenshot('trade-desktop');await run('closeModal()');
   const originalCode=await run('roomCode'), originalToken=await run('myToken');
   const seat=await run('S.viewer');await call('Page.reload');await until('typeof S!=="undefined" && S?.phase==="play"');assert.equal(await run('S.viewer'),seat);assert.equal(await run('currentRoom.isHost'),true);
   assert.equal(await run("$('#diceStage').hidden"),true,'reload does not replay the dice animation');
@@ -275,11 +278,11 @@ try{
   assert.equal(await run('view.scale'),before,'turn change preserves zoom');
   await run('S.current=S.viewer;render();fitBoard();drawBoard()');
   await run("$('#mobileInfoBtn').click()");await screenshot('info-mobile');await run("$('#mobileInfoBtn').click()");
-  await run('openTrade()');await screenshot('trade-mobile');
+  await run('openTrade()');await until("$('#modalCard .trade-grid')?.getClientRects().length");await screenshot('trade-mobile');
   await tapElement('#want_ore + button');assert.equal(await run("$('#want_ore').value"),'1');
   assert.equal(await run("$('#stock_ore').textContent"),await run("'持有 '+me().res.ore"));
   assert.equal(await run("$('#want_state_ore').textContent"),await run("'成交后 '+(me().res.ore+1)+' 张'"));
-  await run("me().res.ore=4;S.bank.ore=20;refreshTrade()");
+  await run("me().res.ore=4;S.bank.ore=20;window.katanBridge.notifySnapshot()");
   assert.equal(await run("$('#stock_ore').textContent"),'持有 4');
   assert.equal(await run("$('#bank_stock_ore').textContent"),'银行 20');
   await tapElement('#give_ore + button');
@@ -293,9 +296,9 @@ try{
   assert.equal(await run('pickMode'),null,'unavailable build does not enter placement');
   await tapElement('#actionbar .rollbtn');
   assert.match(await run("$('#toasts').lastElementChild.textContent"),/已经掷过/);
-  await run('openTrade()');await tapElement('#bankConfirm');
+  await run('openTrade()');await until("$('#modalCard .trade-grid')?.getClientRects().length");await tapElement('#bankConfirm');
   assert.match(await run("$('#toasts').lastElementChild.textContent"),/资源不足/);
-  assert.equal(await run('modalKind'),'trade','unavailable bank action keeps the dialog open');
+  assert.equal(await run('window.katanDialogs.vueKind'),'trade','unavailable bank action keeps the dialog open');
   await tapElement('#offerConfirm');assert.match(await run("$('#toasts').lastElementChild.textContent"),/选择要给出/);
   await run(`closeModal();S=JSON.parse(${JSON.stringify(snapshot)});render()`);
   // 木砖够修路、羊麦不足时点击村庄路口：不能吸附到相邻道路并自动修路，应提示资源不足。
@@ -340,9 +343,14 @@ try{
   await touch('touchStart',[{x:buildTap[0],y:buildTap[1],id:1}]);await touch('touchEnd',[]);await pause(140);
   assert.equal(await run('pickMode'),'road','short tap still selects the build action');
   await run(`S=JSON.parse(${JSON.stringify(snapshot)});render()`);
-  await run("$('#toasts').replaceChildren();S.cards={knight:1,road:1,year:1,mono:1,fresh:['mono']};me().dev.vp=1;$('#handTray .hand-dev').click()");
+  await run("$('#toasts').replaceChildren();S={...S,cards:{knight:1,road:1,year:1,mono:1,fresh:['mono']},players:S.players.map((p,i)=>i===S.viewer?{...p,dev:{...p.dev,vp:1}}:p)}");
+  await until("$('#handTray .hand-dev')?.getClientRects().length>0");
+  await run("$('#handTray .hand-dev').click()");
+  await until("$('#modalCard').getClientRects().length>0&&document.activeElement===$('#modalCard')");
   await until("document.querySelectorAll('.dev-card').length===4&&[...document.querySelectorAll('.dev-card-art img')].every(i=>i.complete&&i.naturalWidth===392&&i.naturalHeight===526)&&[...document.querySelectorAll('.dev-deck-art')].every(i=>i.complete&&i.naturalWidth===240&&i.naturalHeight===322)");
   assert.equal(await run("$('#modal').hidden"),false);
+  assert.equal(await run("$('.dev-vp b').textContent"),'胜利点卡 · 1 张','the fifth card shows the current player’s automatic points');
+  assert.match(await run("$('.dev-vp img').getAttribute('src')"),/dev-vp\.webp$/);
   assert.equal(await run("new Set([...document.querySelectorAll('.dev-card-art img')].map(i=>i.getAttribute('src'))).size"),4,'each development type uses its own card art');
   assert.equal(await run("fetch('/assets/ui/dev-knight.webp').then(r=>r.headers.get('content-type'))"),'image/webp');
   assert.equal(await run("fetch('/assets/ui/dev-card-back.webp').then(r=>r.headers.get('content-type'))"),'image/webp');
@@ -365,24 +373,37 @@ try{
   const touchArt=await run("(()=>{const r=document.querySelector('.dev-card-art').getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2}})()");
   await touch('touchStart',[{x:touchArt.x,y:touchArt.y,id:1}]);await pause(240);
   assert.equal(await run("document.querySelector('.dev-card').classList.contains('is-explaining')"),false,'short press does not open the explanation');
-  await pause(410);await touch('touchEnd',[]);await pause(80);
+  await until("$('.dev-card').classList.contains('is-explaining')");
+  await touch('touchEnd',[]);
   assert.equal(await run("document.querySelector('.dev-card').classList.contains('is-explaining')"),true,'long press opens the card explanation');
   assert.equal(await run("getComputedStyle(document.querySelector('.dev-tooltip')).visibility"),'visible');
   assert.equal(await run("(()=>{const a=$('.dev-card-art').getBoundingClientRect(),t=$('.dev-tooltip').getBoundingClientRect();return t.left>=a.left-1&&t.right<=a.right+1&&t.top>=a.top-1&&t.bottom<=a.bottom+1})()"),true,'tooltip stays inside the card');
   await screenshot('development-longpress-mobile');
-  await run("document.querySelector('.dev-modal-head h3').dispatchEvent(new PointerEvent('pointerdown',{bubbles:true,pointerType:'touch'}))");await pause(60);
+  await run("document.querySelector('.dev-modal-head h3').dispatchEvent(new PointerEvent('pointerdown',{bubbles:true,pointerType:'touch'}))");
+  await until("!$('.dev-card.is-explaining')");
   assert.equal(await run("document.querySelectorAll('.dev-card.is-explaining').length"),0,'tapping elsewhere closes the explanation');
   await viewport(320,568,true);
   assert.equal(await run("document.documentElement.scrollWidth<=innerWidth"),true,'development cards fit the narrow phone viewport');
   assert.equal(await run("$('#modalCard').scrollWidth<=$('#modalCard').clientWidth"),true);
-  await run("document.querySelector('.dev-card-art').dispatchEvent(new PointerEvent('pointerdown',{bubbles:true,pointerType:'touch',clientX:10,clientY:10}))");await pause(650);
+  await run("document.querySelector('.dev-card-art').dispatchEvent(new PointerEvent('pointerdown',{bubbles:true,pointerType:'touch',clientX:10,clientY:10}))");
+  await until("$('.dev-card').classList.contains('is-explaining') && !$('.dev-tooltip').getAnimations().length");
   assert.equal(await run("document.querySelector('.dev-card').classList.contains('is-explaining')"),true,'long press works at 320px');
   assert.equal(await run("(()=>{const a=$('.dev-card-art').getBoundingClientRect(),t=$('.dev-tooltip').getBoundingClientRect();return t.left>=a.left-1&&t.right<=a.right+1&&t.top>=a.top-1&&t.bottom<=a.bottom+1&&t.height<=a.height+1})()"),true,'narrow-phone tooltip stays within the card');
   await screenshot('development-320');
   await run("document.querySelector('.dev-modal-head h3').dispatchEvent(new PointerEvent('pointerdown',{bubbles:true,pointerType:'touch'}))");
+  await viewport(320,460,true);
+  await until("$('#modalCard').scrollHeight>$('#modalCard').clientHeight");
+  await run("$('#modalCard').scrollTop=0");
+  const scrollStart=await run("(()=>{const r=$('.dev-card-art').getBoundingClientRect();return {x:r.x+r.width/2,y:Math.min(r.bottom-5,innerHeight-10)}})()");
+  await touch('touchStart',[{...scrollStart,id:1}]);
+  for(const distance of [25,50,90]) await touch('touchMove',[{x:scrollStart.x,y:scrollStart.y-distance,id:1}]);
+  await touch('touchEnd',[]);
+  await until("$('#modalCard').scrollTop>0");
+  assert.equal(await run("$('.dev-card.is-explaining')"),null,'a swipe from the artwork scrolls the modal natively');
   await viewport(390,844,true);
   await run('closeModal()');
   await run("me().res={wood:3,brick:2,sheep:2,wheat:1,ore:1};me().total=9;me().needDiscard=true;renderModals()");
+  await until("window.katanDialogs.vueKind==='discard' && $('#discCards')?.children.length===9");
   for(let i=1;i<=4;i++)await tapElement(`.resource-card:nth-child(${i})`);
   assert.equal(await run("document.querySelectorAll('.resource-card.selected').length"),4);assert.equal(await run("$('#discOk').getAttribute('aria-disabled')"),'false');await screenshot('discard-mobile');
   await run(`closeModal();S=JSON.parse(${JSON.stringify(setupSnapshot)});render()`);
@@ -410,21 +431,22 @@ try{
   for(const width of [320,768]){await viewport(width,844,true);assert.equal(await run('document.documentElement.scrollWidth<=innerWidth'),true,`no horizontal page overflow at ${width}`);await screenshot('game-'+width);}
   for(const width of [320,390,768]) {
     await viewport(width,844,true);
+    // T7: #turnTimer is Vue-owned; publish the timer snapshot, wait for Vue to commit and
+    // the shared display clock tick (which repaints the plaque), then measure.
+    await run("window.__t7FitSaved=S.timers; S.timers=[{actor:S.viewer,kind:'turn',deadline:displayServerNow()+300000}]; renderHeader(); renderTurnTimer(); 'ok'");
+    await until("document.querySelector('#turnTimer')?.getClientRects().length>0 && !document.querySelector('#turnTimer')?.hidden");
+    await run("new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(()=>r(true))))");
     const fit=await run(`(()=>{
-      const saved={timers:S.timers,now:S.serverNow,at:clockReceivedAt};
-      S.timers=[{actor:S.viewer,kind:'turn',deadline:S.serverNow+300000}];
-      clockReceivedAt=performance.now();renderHeader();renderTurnTimer();
       const r=$('#turnTimer').getBoundingClientRect();
-      const out={hidden:$('#turnTimer').hidden,left:r.left,right:r.right,vw:innerWidth,scroll:document.documentElement.scrollWidth<=innerWidth,text:$('#turnTimer').textContent};
-      S.timers=saved.timers;S.serverNow=saved.now;clockReceivedAt=saved.at;renderHeader();renderTurnTimer();
-      return out;
+      return {hidden:$('#turnTimer').hidden,left:r.left,right:r.right,vw:innerWidth,scroll:document.documentElement.scrollWidth<=innerWidth,text:$('#turnTimer').textContent};
     })()`);
+    await run("S.timers=window.__t7FitSaved; renderHeader(); renderTurnTimer(); 'ok'");
     assert.equal(fit.hidden,false,`countdown visible at ${width}px`);
     assert.ok(fit.left>=0&&fit.right<=fit.vw,`countdown stays inside ${width}px viewport`);
     assert.equal(fit.scroll,true,`countdown does not cause horizontal overflow at ${width}px`);
   }
   await viewport(1440,960);
-  await viewport(320,568,true);await run('openTrade()');
+  await viewport(320,568,true);await run('openTrade()');await until("$('#modalCard .trade-grid')?.getClientRects().length");
   assert.equal(await run("[...document.querySelectorAll('.stepper button')].every(b=>{const r=b.getBoundingClientRect();return r.width>=39&&r.height>=43})"),true,'small-phone trade targets remain tappable');
   assert.equal(await run("document.querySelector('.trade-grid').scrollWidth<=document.querySelector('.trade-grid').clientWidth"),true,'small-phone trade grid does not overflow');
   await tapElement('#want_ore + button');assert.equal(await run("$('#want_ore').value"),'1');
@@ -663,11 +685,18 @@ try{
   await until("typeof S!=='undefined'&&S?.viewer===-1");
   assert.equal(await run(`localStorage.getItem('catan_tk_${originalCode}')`),originalToken,'watching never replaces the player resume token');
   assert.notEqual(await run('myToken'),originalToken);
+  await until("!$('#handTray .hand-dev') && $('#modal').hidden");
+  await run('openCards()');
+  assert.equal(await run("$('#modal').hidden"),true,'the rejoined spectator cannot open a development hand');
   await call('Page.navigate',{url:origin+'/?room='+originalCode});
   await until("typeof S!=='undefined'&&S?.viewer===0");
   assert.equal(await run('myToken'),originalToken,'normal room link resumes the player seat');
+  await until("$('#handTray .hand-dev')?.getClientRects().length>0");
+  await run("$('#handTray .hand-dev').click()");
+  await until("$('#modalCard .dev-vp b') && document.activeElement===$('#modalCard')");
+  assert.equal(await run("$('.dev-vp b').textContent==='胜利点卡 · '+me().dev.vp+' 张'&&!$('#yearSel')"),true,'the resumed seat opens its authoritative hand with no stale picker');
   assert.deepEqual(errors,[],'browser runtime errors');
-  console.log(JSON.stringify({passed:true,canvasClicks,players:3,touchChecks:['setup-confirm','pinch-with-pan','single-finger-pan','tap-after-pinch','discard-cards','trade-stepper'],viewports:['1440×960','390×844','320×844','320×568','768×844','844×390'],featureChecks:['trade-inventory','unavailable-reasons','sidebar-eight-players','turn-card-sort-motion','dock-hover','ai-only-room','mixed-room-eight','per-seat-difficulty','role-switch-reload','lobby-watch','spectator-token-isolation','spectator-host-reload','dice-roll-center-return','dice-roll-dedup','dice-roll-cancel','dice-roll-reduced-motion','watercolor-terrain-art','watercolor-ocean-background','layered-island-coast','watercolor-resource-icons','watercolor-dev-cards','dev-card-hover-longpress','resource-gain-animation'],terrainDrawMs,screenshots:output,browserErrors:errors},null,2));
+  console.log(JSON.stringify({passed:true,canvasClicks,players:3,touchChecks:['setup-confirm','pinch-with-pan','single-finger-pan','tap-after-pinch','discard-cards','trade-stepper'],viewports:['1440×960','390×844','320×844','320×568','320×460','768×844','844×390'],featureChecks:['trade-inventory','unavailable-reasons','sidebar-eight-players','turn-card-sort-motion','dock-hover','ai-only-room','mixed-room-eight','per-seat-difficulty','role-switch-reload','lobby-watch','spectator-token-isolation','spectator-host-reload','dice-roll-center-return','dice-roll-dedup','dice-roll-cancel','dice-roll-reduced-motion','watercolor-terrain-art','watercolor-ocean-background','layered-island-coast','watercolor-resource-icons','watercolor-dev-cards','dev-card-hover-longpress','resource-gain-animation'],terrainDrawMs,screenshots:output,browserErrors:errors},null,2));
 } finally {
   socket?.terminate();chrome.kill();server.kill();
   await pause(200);try{fs.rmSync(profile,{recursive:true,force:true});}catch{}

@@ -23,12 +23,17 @@ export const finalGame = computed(() => {
 
 export function openResultScreen() {
   if (!finalGame.value || settlement.open) return
-  if (!document.getElementById('modal')!.hidden) window.katanPresentation.closeModal()
+  // Settlement is the top layer. It yields the dialog layer through the
+  // controller (DialogHost hides #modal/#modalCard); the controller refuses
+  // every dialog open while settlement is open.
+  window.katanDialogs?.dismissForSettlement()
   settlement.open = true
   settlement.expandedPlayer = null
   const root = document.getElementById('result')!
   root.classList.add('is-open')
   root.hidden = false
+  // Settlement is the sole owner of game.inert: it is set here and only
+  // cleared by hideResultScreen below. Closing a normal dialog never runs this.
   document.getElementById('game')!.inert = true
   requestAnimationFrame(() => {
     if (settlement.open) document.getElementById('resultSheet')?.focus({ preventScroll: true })
@@ -44,6 +49,7 @@ export function hideResultScreen(restoreFocus = true) {
   root.classList.remove('is-open')
   root.hidden = true
   document.getElementById('game')!.inert = false
+  window.katanDialogs?.settlementClosed()
   if (restoreFocus && wasOpen) {
     requestAnimationFrame(() => {
       if (!settlement.open) document.getElementById('resultOpenBtn')?.focus({ preventScroll: true })
@@ -71,26 +77,30 @@ export function toggleResultRow(player: number) {
   settlement.expandedPlayer = settlement.expandedPlayer === player ? null : player
 }
 
-function handleKeydown(event: KeyboardEvent) {
-  if (!settlement.open) return false
+// Settlement is the top layer while it is open: Tab stays inside its own controls
+// and Escape closes it (returning focus through hideResultScreen). Attached to the
+// #result root element by SettlementView.vue, so it only sees keys pressed while
+// focus is in or below the settlement sheet.
+export function onSettlementKeydown(event: KeyboardEvent) {
+  if (!settlement.open) return
   if (event.key === 'Escape') {
     event.preventDefault()
-    event.stopImmediatePropagation()
+    event.stopPropagation()
     hideResultScreen()
   } else if (event.key === 'Tab') {
-    const root = document.getElementById('result')!
+    const root = document.getElementById('result')
+    if (!root) return
     const nodes = [...root.querySelectorAll<HTMLElement>('button:not([disabled]),a[href],[tabindex]:not([tabindex="-1"])')]
       .filter(node => node.getClientRects().length > 0)
     const active = document.activeElement
-    const first = nodes[0], last = nodes.at(-1)
+    const first = nodes[0], last = nodes[nodes.length - 1]
     if (!root.contains(active) || active?.id === 'resultSheet' || active === (event.shiftKey ? first : last)) {
       event.preventDefault()
-      event.stopImmediatePropagation()
+      event.stopPropagation()
       const target = event.shiftKey ? last : first
       target?.focus()
     }
   }
-  return true
 }
 
 function setRestartPending(pending: boolean) {
@@ -105,6 +115,11 @@ export function restartFromResult() {
   if (sendCommand({ type: 'restart' })) setRestartPending(true)
 }
 
+// The settlement UI is Vue (SettlementView.vue): its toggle, restart and close
+// handlers call the exported functions directly. The classic page only keeps
+// thin forwards: the action-bar "查看本局结算" button calls openResultScreen(),
+// and render()/reset/error/disconnect call hasFinalResult, sync, reset and
+// restartFailed through window.katanSettlement.
 export function installSettlementBridge() {
   Object.assign(window, {
     katanSettlement: {
@@ -117,21 +132,8 @@ export function installSettlementBridge() {
       restartFailed() {
         if (settlement.restartPending) setRestartPending(false)
       },
-      handleKeydown,
     },
-    // The action bar is still classic. Older callers can request a Vue flush
-    // after changing the room or expansion, without rendering another tree.
-    openResultScreen, closeResultScreen: () => hideResultScreen(), toggleResultRow, restartFromResult,
-    renderResultContent: () => nextTick(), syncResultExpansion: () => nextTick(),
-  })
-  Object.defineProperties(window, {
-    resultShownGameId: {
-      get: () => settlement.shownGameId,
-      set: (id: string | null) => { settlement.shownGameId = id },
-    },
-    resultExpandedPlayer: {
-      get: () => settlement.expandedPlayer,
-      set: (player: number | null) => { settlement.expandedPlayer = player },
-    },
+    openResultScreen,
+    onSettlementKeydown,
   })
 }

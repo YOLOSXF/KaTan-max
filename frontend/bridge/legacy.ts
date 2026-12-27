@@ -1,17 +1,21 @@
 import {
   arriveProduction, beginProduction, botProgress, clearBotProgress, clearProduction, displayOwnRes,
-  displayTotal, notifySnapshot, playerColor, room, setConnection, setRoom, setSnapshot, snapshot, updateBotProgress,
+  displayTotal, notifySnapshot, playerColor, room, setConnection, setRoom, setSnapshot, snapshot, turnActionReason, updateBotProgress,
 } from '../state/game'
+import {
+  dialogState, dismissDialogsForSettlement, openDialog, releaseSettlementDialogs, requestCloseDialog, resetDialogs, renderForced,
+  suspendForced, syncDialogs, topKind, vueDialogOwnsTop,
+} from '../state/dialogs'
+import { actionTimerDisplay, displayServerNow, gameDurationDisplay, recordClockSnapshot } from '../state/clock'
 import { createSession } from '../transport/session'
-import type { GameSnapshot } from '../types/game'
+import type { GameAction, GameSnapshot } from '../types/game'
 import type { ClientMessage, PublicRoom, ServerMessage } from '../types/protocol'
+import type { DialogCloseReason, DialogKind, DialogState } from '../state/dialogs'
 
 interface Presentation {
   beforeSnapshot(previous: GameSnapshot | null, next: GameSnapshot): void
   afterSnapshot(previous: GameSnapshot | null, next: GameSnapshot): void
   resetGame(): void
-  openCards(): void
-  closeModal(): void
   showRoom(next: PublicRoom): void
   renderBotProgress(): void
   connectionStatus(label: string, offline: boolean): void
@@ -19,12 +23,56 @@ interface Presentation {
   error(message: string): void
   toast(message: string): void
   copyLink(): void
+  /** Focus a visible operation entry when a closing dialog's opener is no longer usable. */
+  focusOperationEntry?(): void
+}
+
+/**
+ * Compatibility bridge for the classic scripts and the existing browser and
+ * Node regressions. Installing it never touches the DOM. Ownership is not
+ * routed here any more: DialogHost.vue is the only ordinary-dialog renderer
+ * and all classic openers call `open(kind)` -> typed controller -> host. There
+ * are no classic card hooks, ownership claims or dual-card hand-offs.
+ */
+export interface DialogWindowBridge {
+  /** Read-only controller state: open kinds and whether settlement suppresses dialogs. */
+  readonly state: DialogState
+  /** Kind currently shown on top, null when none or suppressed by settlement. */
+  readonly vueKind: DialogKind | null
+  /** True when the dialog layer owns the top layer (not settlement, mounted and open). */
+  vueOwnsTop(): boolean
+  /** Programmatic opener used by compatibility forwards and tests. */
+  open(kind: DialogKind): boolean
+  /** Request a user-initiated close of the top layer; refusal keeps it open. */
+  close(reason: DialogCloseReason): boolean
+  /** Controller reset (new game / room reset), idempotent. */
+  reset(): void
+  /** Release the Vue card when a settlement takes over. */
+  dismissForSettlement(): void
+  /** Settlement closed again. */
+  settlementClosed(): void
+  /** Reconcile server-mandated forced dialogs with the current snapshot. */
+  renderForced(next: GameSnapshot): void
+  suspendForced(): void
+  sync(previous: GameSnapshot | null, next: GameSnapshot): void
 }
 
 declare global {
   interface Window {
     katanPresentation: Presentation
+    /** Existing single action gate defined by the classic game script (resolved at call time). */
+    act(action: GameAction): boolean
     send(command: ClientMessage): boolean
+    katanDialogs: DialogWindowBridge
+    katanSettlement: {
+      hasFinalResult(): boolean
+      sync(): void
+      reset(): void
+      restartFailed(): void
+    }
+    openResultScreen(): void
+    /** Internal startup hook: the Vue header timer host used by the classic banner. */
+    __katanTurnTimer?: { turnTimerHost(banner: Element | null): HTMLElement }
   }
 }
 
@@ -51,10 +99,13 @@ function onMessage(message: ServerMessage) {
       showRoom(message.room)
       break
     case 'state': {
+      const receivedAt = performance.now()
       // Robber interpolation reads the old board, then dice and production
       // animations read the new board. Publish exactly once between the two.
       const previous = snapshot.value
+      /* sync runs in beforeSnapshot so the dialog controller reconciles before presentation */
       view.beforeSnapshot(previous, message.state)
+      recordClockSnapshot(message.state, receivedAt)
       setSnapshot(message.state)
       view.afterSnapshot(previous, message.state)
       break
@@ -100,6 +151,7 @@ export function installLegacyBridge() {
     showRoom,
     katanBridge: {
       send: session.send, notifySnapshot, playerColor,
+      actionTimerDisplay, displayServerNow, gameDurationDisplay, turnActionReason,
       beginProduction, arriveProduction, clearProduction, displayTotal, displayOwnRes,
     },
   })
@@ -112,4 +164,32 @@ export function installLegacyBridge() {
     copyLink: () => window.katanPresentation.copyLink(),
   }
   return session
+}
+
+/**
+ * Installed explicitly by main.ts BEFORE the classic scripts load (nothing
+ * here reads the DOM). It only forwards to the typed dialog controller; the
+ * mounted DialogHost registers itself with the controller (attachDialogHost)
+ * and owns #modal, #modalCard, their visibility, backdrop click and listeners.
+ */
+export function installDialogBridge() {
+  const bridge: DialogWindowBridge = {
+    state: dialogState,
+    get vueKind() { return bridgeViewKind() },
+    vueOwnsTop: vueDialogOwnsTop,
+    open: kind => openDialog(kind),
+    close: reason => requestCloseDialog(reason),
+    reset: resetDialogs,
+    dismissForSettlement: () => dismissDialogsForSettlement(),
+    settlementClosed: () => releaseSettlementDialogs(),
+    sync: syncDialogs,
+    renderForced, suspendForced,
+  }
+  Object.defineProperty(window, 'katanDialogs', { value: bridge, configurable: true, writable: true })
+  return bridge
+}
+
+function bridgeViewKind(): DialogKind | null {
+  const top = topKind()
+  return top !== null && !dialogState.settlementOpen ? top : null
 }

@@ -2,7 +2,7 @@
 import { computed } from 'vue'
 import { playerColor, room } from '../../state/game'
 import { mapNames } from '../../state/lobby'
-import { finalGame, hideResultScreen, restartFromResult, settlement, toggleResultRow } from '../../state/settlement'
+import { finalGame, hideResultScreen, onSettlementKeydown, restartFromResult, settlement, toggleResultRow } from '../../state/settlement'
 import type { RankingEntry } from '../../types/game'
 import DifficultyBadge from './DifficultyBadge.vue'
 import ResultTrophy from './ResultTrophy.vue'
@@ -39,7 +39,8 @@ const pendingReason = computed(() => settlement.restartPending ? '正在开始�
 </script>
 
 <template>
-  <div v-if="result" id="resultSheet" class="result-sheet" role="dialog" aria-modal="true" aria-labelledby="resultScreenTitle" tabindex="-1">
+  <div v-if="result" id="resultSheet" class="result-sheet" role="dialog" aria-modal="true" aria-labelledby="resultScreenTitle" tabindex="-1"
+    @keydown="onSettlementKeydown">
     <div class="result-stage">
       <div class="result-panel">
         <img class="result-panel-art" src="/assets/ui/settlement-panel.webp" width="1122" height="1402" alt="" draggable="false" decoding="async" />

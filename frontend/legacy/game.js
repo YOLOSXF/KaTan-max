@@ -7,11 +7,11 @@ const HEXC = { wood: '#33513e', brick: '#96523f', sheep: '#6b8a55', wheat: '#b39
 const DEV = { knight: ['骑士', '🛡️'], vp: ['胜利点', '⭐'], road: ['筑路工', '🛤️'], year: ['丰收之年', '🌻'], mono: ['垄断之年', '🏦'] };
 const DICEU = ['', '⚀', '⚁', '⚂', '⚃', '⚄', '⚅'];
 const BANK_SIZE = 29;
-const { playerColor, displayTotal } = window.katanBridge;
+const {
+  playerColor, displayTotal, actionTimerDisplay, displayServerNow, gameDurationDisplay, turnActionReason,
+} = window.katanBridge;
 const botCatalogReady = window.katanLobby.catalogReady;
 const EXP = { 2: 2.78, 3: 5.56, 4: 8.33, 5: 11.11, 6: 13.89, 7: 16.67, 8: 13.89, 9: 11.11, 10: 8.33, 11: 5.56, 12: 2.78 };
-const hasBundle = (res, bundle) => RES.every(r => (res?.[r] || 0) >= (bundle?.[r] || 0));
-const bundleLabel = bundle => RES.filter(r => bundle?.[r]).map(r => `${resourceIcon(r)} ${bundle[r]}`).join(' + ');
 
 const ICON_PATHS = {
   road: '<path d="m5 20 4-16m6 0 4 16M12 5v3m0 3v3m0 3v3"/>',
@@ -37,7 +37,6 @@ const BUILD_ART = {
 const buildIcon = mode => `<img class="build-icon" src="${BUILD_ART[mode]?.icon || ''}" alt="" width="22" height="22" draggable="false">`;
 let actionPending = false, lastDiceStamp = null, pendingBuild = null;
 let buildPreviewTimer = 0, buildPreviewFor = null, buildPress = null, buildLongPress = null;
-let offerDialogDismissedKey = '', offerDialogRenderKey = '', offerOutcomeDismissedAt = 0, offerActiveKey = '';
 const DICE_MIN_ROLL_MS = 700, DICE_REMOTE_ROLL_MS = 650, DICE_SETTLE_MS = 480,
   DICE_RESULT_HOLD_MS = 350, DICE_RETURN_MS = 320, DICE_WAIT_TIMEOUT_MS = 8000,
   DICE_FACE_INTERVAL_MS = 80;
@@ -45,7 +44,7 @@ const PRODUCTION_HOLD_MS = 460, PRODUCTION_FLIGHT_MS = 720, PRODUCTION_MAX_CONCU
   PRODUCTION_STAGGER_MS = 120;
 let diceMotion = null, productionFx = null, productionRail = null, productionRailHideTimer = 0;
 const prefersReducedMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
-let pickMode = null, hoverTarget = null, modalKind = null;
+let pickMode = null, hoverTarget = null;
 const BOT_TOOL_LABELS = Object.freeze({ inspectBuilds:'建造位置', inspectResources:'资源缺口',
   evaluateTrade:'交易收益', inspectRobber:'强盗落点', inspectHistory:'近期局势' });
 const BOT_PHASE_LABELS = Object.freeze({ thinking:'分析当前局面', continue:'继续决策', tool:'读取只读工具结果',
@@ -72,7 +71,7 @@ function setUnavailable(button, reason = '') {
 }
 // Keep unavailable actions focusable and explain them on mouse, touch or keyboard activation.
 document.addEventListener('click', e => {
-  if (e.target.closest('#lobby')) return;
+  if (e.target.closest('#lobby, [role="dialog"][data-vue-owned]')) return;
   const button = e.target.closest('[aria-disabled="true"][data-disabled-reason]');
   if (!button) return;
   e.preventDefault(); e.stopImmediatePropagation(); toast(button.dataset.disabledReason);
@@ -88,16 +87,8 @@ function resourceShortage(cost) {
 }
 function actionReason(action) {
   const m = me();
-  if (!m) return '你正在观战，不能操作其他玩家的回合';
-  if (S.phase === 'over') return '本局已结束';
-  if (S.phase === 'setup') return '请先完成初始摆放';
-  if (S.viewer !== S.current) return '还没轮到你，请等待自己的回合';
-  if (S.discardCount) return m.needDiscard ? '请先选择并确认要弃掉的资源卡' : '请等待其他玩家完成弃牌';
-  if (S.robberPending) return '请先移动强盗';
-  if (S.stealPending) return '请先选择抢牌目标';
-  if (S.roadBuildLeft && action !== 'road') return '请先完成筑路工的免费道路';
-  if (action === 'roll') return S.rolled ? '本回合已经掷过骰子' : '';
-  if (!S.rolled && !(action === 'road' && S.roadBuildLeft)) return '请先掷骰子';
+  const reason = turnActionReason(action);
+  if (reason || action === 'roll') return reason;
   if (action === 'endTurn' && S.offer) return '请先等待交易回复，或取消当前提案';
   const costs = {road:{wood:1,brick:1},settlement:{wood:1,brick:1,sheep:1,wheat:1},city:{wheat:2,ore:3},buyDev:{sheep:1,wheat:1,ore:1}};
   if (!costs[action]) return '';
@@ -120,25 +111,26 @@ function beforeSnapshot(previous, next) {
     && productionFx.gameId === next.id && productionFx.diceWhen === next.dice?.when && next.winner == null);
   if (!keepProduction) cancelResourceMotion();
   actionPending = false;
+  const dialogs = window.katanDialogs;
+  dialogs?.sync(previous, next);
   if (previous && (previous.id !== next.id || previous.current !== next.current || next.eventPending)) {
     pendingBuild = null;
-    if (!['discard', 'steal'].includes(modalKind)) closeModal();
+    // Dismissing an ordinary dialog on turn/event/game changes is reconciled
+    // by the controller above; the classic side only clears pending board picks.
   }
   syncRobberMotion(previous, next);
 }
 function afterSnapshot(previous, next) {
-  clockReceivedAt = performance.now();
   showGame();
   syncDiceMotion(previous, next);
   queueProductionMotion(previous, next);
   if (next.roadBuildLeft && next.viewer === next.current) pickMode = 'road';
   render();
-  if (modalKind === 'trade') window.refreshTrade?.();
 }
 function resetGamePresentation() {
   resetDicePresentation();
   cancelResourceMotion();
-  closeModal();
+  window.katanDialogs?.reset();
   window.katanSettlement.reset();
 }
 function presentRoom(r) {
@@ -156,6 +148,7 @@ function presentError(message) {
   toast(message);
 }
 function disconnected() {
+  window.katanDialogs.suspendForced();
   if (S) renderBotProgress();
   stopDiceMotion(true);
   cancelResourceMotion();
@@ -189,89 +182,32 @@ function showGame() {
 }
 function me() { return S && S.viewer >= 0 ? S.players[S.viewer] : null; }
 
-let clockReceivedAt = performance.now();
-function renderDuration() {
-  if (!S?.startedAt) return;
-  const now = S.endedAt ?? ((S.serverNow ?? S.startedAt) + performance.now() - clockReceivedAt);
-  const seconds = Math.max(0, Math.floor((now - S.startedAt) / 1000));
-  $('#gameDuration').textContent = `${String(Math.floor(seconds / 3600)).padStart(2, '0')}:${String(Math.floor(seconds / 60) % 60).padStart(2, '0')}:${String(seconds % 60).padStart(2, '0')}`;
+function renderDuration(now = displayServerNow()) {
+  const duration = gameDurationDisplay(S, now);
+  if (duration === null) return;
+  const el = $('#gameDuration');
+  if (el.textContent !== duration) el.textContent = duration;
 }
-function actionTimerForViewer() {
-  if (!S || S.winner != null || !Array.isArray(S.timers) || !S.timers.length) return null;
-  const sorted = S.timers.slice().sort((a, b) => a.deadline - b.deadline || a.actor - b.actor);
-  const mine = S.viewer >= 0 ? sorted.filter(t => t.actor === S.viewer) : [];
-  if (mine.length) return mine[0];
-  const main = sorted.find(t => t.kind === 'turn' || t.kind === 'setup');
-  if (main) return main;
-  return S.viewer < 0 ? sorted[0] : null;
-}
-function actionTimerLabel(timer) {
-  const actor = S.players?.[timer.actor];
-  const own = timer.actor === S.viewer;
-  const who = actor ? `${actor.name}${actor.kind === 'bot' ? ` · ${timer.actor + 1} 号` : ''}` : '玩家';
-  if (timer.kind === 'turn') return own ? '你的回合' : `${who} 的回合`;
-  if (timer.kind === 'setup') return own ? '你的摆放' : `${who} 的摆放`;
-  if (timer.kind === 'discard') return own ? '你的弃牌' : `${who} 的弃牌`;
-  if (timer.kind === 'offer') return own ? '回应交易' : `${who} 回应交易`;
-  return own ? '你的行动' : `${who} 的行动`;
-}
-const TIMER_INNER_HTML = '<span class="timer-label"></span><b class="timer-value"></b><span class="timer-progress" aria-hidden="true"><i></i></span>';
+// The shared display clock ticks the Vue ActionTimer instances. No classic
+// timer node (dialog, offer or header) is written from here.
 function renderTurnTimer() {
-  const elements = document.querySelectorAll('[data-turn-timer]');
-  if (!elements.length) return;
-  const timer = actionTimerForViewer();
-  if (!timer) {
-    for (const el of elements) {
-      el.hidden = true;
-      el.classList.remove('is-urgent', 'is-expired');
-      delete el.dataset.kind;
-      el.style.removeProperty('--timer-progress');
-      el.removeAttribute('aria-label');
-      el.removeAttribute('title');
-    }
-    return;
-  }
-  const serverNow = S.serverNow + performance.now() - clockReceivedAt;
-  const remaining = Math.max(0, timer.deadline - serverNow);
-  const seconds = Math.ceil(remaining / 1000);
-  const label = actionTimerLabel(timer);
-  const text = `${String(Math.floor(seconds / 60)).padStart(2, '0')}:${String(seconds % 60).padStart(2, '0')}`;
-  const totalMs = Math.max(0, (S.settings?.actionSeconds || 0) * 1000);
-  const progress = totalMs > 0 ? Math.max(0, Math.min(1, remaining / totalMs)) : 0;
-  const urgent = remaining > 0 && remaining <= 10000;
-  const expired = remaining <= 0;
-  const aria = remaining > 0 ? `${label}，剩余 ${seconds} 秒` : `${label}，时间已到，正在等待系统处理`;
-  const title = remaining > 0 ? '行动超时后由系统自动继续' : '时间已到，正在等待系统处理';
-  for (const el of elements) {
-    let labelEl = el.querySelector('.timer-label');
-    let valueEl = el.querySelector('.timer-value');
-    if (!labelEl || !valueEl) {
-      el.innerHTML = TIMER_INNER_HTML;
-      labelEl = el.querySelector('.timer-label');
-      valueEl = el.querySelector('.timer-value');
-    }
-    if (labelEl.textContent !== label) labelEl.textContent = label;
-    if (valueEl.textContent !== text) valueEl.textContent = text;
-    el.hidden = false;
-    el.dataset.kind = timer.kind;
-    el.classList.toggle('is-urgent', urgent);
-    el.classList.toggle('is-expired', expired);
-    el.style.setProperty('--timer-progress', progress.toFixed(4));
-    if (el.getAttribute('aria-label') !== aria) el.setAttribute('aria-label', aria);
-    if (el.title !== title) el.title = title;
-  }
+  // Compatibility alias for the existing timer regression fixtures: the legacy
+  // card timer writer is gone, the Vue ActionTimers read the shared clock themselves.
+  renderHeaderTimer();
 }
-setInterval(renderDuration, 1000);
-setInterval(renderTurnTimer, 250);
+// The header plaque (#turnTimer/#tradeTimer/#offerDialogTimer) is Vue
+// (ActionTimer); only the classic duration label is rendered by the clock tick.
+function renderHeaderTimer() { renderDuration(displayServerNow()); }
+function renderClock() { renderHeaderTimer(); }
 function render() {
   renderDuration();
-  window.katanBridge.notifySnapshot();
+  renderModals();
   const spectating = !me();
   if ($('#game').classList.contains('spectating') !== spectating) needResizeFit = true;
   $('#game').classList.toggle('spectating', spectating);
   if (S.phase !== 'play' || S.viewer !== S.current || (!S.rolled && !S.roadBuildLeft)) pickMode = null;
   else if (pickMode && !S.legal?.[pickMode === 'road' ? 'road' : pickMode]?.length) pickMode = null;
-  renderHeader(); renderSidebar(); renderActionBar(); renderOfferBar(); renderModals(); window.katanSettlement.sync(); drawBoard(); renderHint(); renderBuildConfirm(); renderTurnTimer();
+  renderHeader(); renderSidebar(); renderActionBar(); window.katanSettlement.sync(); drawBoard(); renderHint(); renderBuildConfirm();
 }
 
 function activePlayer() { return S.phase === 'setup' ? S.legal?.setupPlayer ?? S.current : S.current; }
@@ -703,7 +639,12 @@ function renderHeader() {
   }
   const cur = S.players[activePlayer()];
   const ph = S.phase === 'setup' ? '摆放' : S.phase === 'over' ? '已结束' : `回合 ${S.turn}`;
-  $('#turnBanner').innerHTML = `<span class="turn-pill">${ph}</span><span><b style="color:${playerColor(cur.color)}">${esc(cur.name)}${cur.kind === 'bot' ? ` · ${S.players.indexOf(cur) + 1} 号` : ''}</b>${S.phase === 'over' ? '' : ' 的回合'}</span><span id="turnTimer" class="turn-timer" data-turn-timer role="timer" aria-live="off" hidden></span>`;
+  // The banner is rewritten as a whole; #turnTimer is a Vue ActionTimer sibling
+  // owned by the host, mounted on first use and kept outside this classic HTML.
+  const { turnTimerHost } = window.__katanTurnTimer;
+  $('#turnBanner').innerHTML = `<span class="turn-pill">${ph}</span><span><b style="color:${playerColor(cur.color)}">${esc(cur.name)}${cur.kind === 'bot' ? ` · ${S.players.indexOf(cur) + 1} 号` : ''}</b>${S.phase === 'over' ? '' : ' 的回合'}</span>`;
+  const host = turnTimerHost(document.querySelector('#turnBanner'));
+  $('#turnBanner').appendChild(host);
   $('#gameGoal').textContent = `${S.players.length} 位玩家 · 目标 ${S.settings.targetVP} 分`;
   $('#boardSubtitle').textContent = `${S.map.hexes.length} 块地形 · ${S.map.ports.length} 座港口`;
 }
@@ -752,18 +693,7 @@ function renderStats() {
   box.innerHTML = rows;
 }
 $('#statsBtn').onclick = () => { $('#diceStats').hidden = !$('#diceStats').hidden; if (!$('#diceStats').hidden && matchMedia('(max-width:900px)').matches && !$('#game').classList.contains('info-open')) $('#mobileInfoBtn').click(); renderStats(); };
-$('#helpBtn').onclick = () => openModal(`<h3>❔ 玩法速览</h3>
-  <div class="help-grid">
-    <div><b>1. 初始摆放</b><p>每人摆 2 个村庄与相连道路，顺序为正序再倒序。第二个村庄会带来相邻资源。</p></div>
-    <div><b>2. 每回合</b><p>掷骰子后产出资源，再建造、交易或购买发展卡。点击高亮处建造；手机先预览，再确认位置。双指可缩放棋盘。</p></div>
-    <div><b>3. 强盗与交易</b><p>掷出 7 时，手牌超过 7 张的玩家各弃一半；然后移动强盗并抢夺一张牌。港口能降低银行交易比例。</p></div>
-    <div><b>4. 胜利点</b><p>村庄 1 分、城市 2 分；最长路至少 5 段和最大骑士团至少 3 张各加 2 分。胜利点发展卡只对持有者显示。</p></div>
-  </div><div class="help-cost">🛣️ 木1 砖1 · 🏠 木1 砖1 羊1 麦1 · 🏛️ 麦2 矿3 · 🃏 羊1 麦1 矿1</div>
-  <div class="help-grid">
-    <div><b>5. 发展卡</b><p>骑士可移动强盗；筑路工免费修两段路；丰收之年取两张资源；垄断之年收取全场一种资源。购入的卡要等下个自己的回合才能打出，每回合至多打一张。</p></div>
-    <div><b>6. 港口</b><p>在港口所连接的任一海岸交点建房，即可使用 3:1 或对应资源 2:1 的银行交易比例。</p></div>
-  </div><div class="tip">每人至多 15 条路、5 个村庄、4 座城市；本版本每种资源各 29 张。详细规则：<a href="https://game.hullqin.cn/ktd" target="_blank" rel="noopener">原站</a> · <a href="https://www.catan.com/understand-catan/game-rules" target="_blank" rel="noopener">CATAN 官方</a></div>
-  <div class="mbtns"><button class="btn primary" onclick="closeModal()">明白了</button></div>`);
+$('#helpBtn').onclick = () => window.katanDialogs.open('help');
 
 function renderActionBar() {
   hideBuildPreview();
@@ -932,360 +862,55 @@ function renderHint() {
   else h.textContent = `等待 ${S.players[S.current].name} 行动`;
   if(S.phase==='setup' && activePlayer()===S.viewer && S.map.hexes.length>37 && innerWidth<=620) h.textContent+=' · 可双指放大';
 }
+// The classic page owns no modal keyboard handling any more (dialog Tab/Escape/
+// focus belong to DialogHost, settlement's keys to settlement, the offer overlay
+// to TradeOfferDialog). One keyboard behaviour stays with the classic board: with
+// no dialog and no settlement on top, Escape cancels the pending board pick and
+// build confirmation. This is a bubble listener, so it only runs when no higher
+// layer cancelled the event (a dialog's Escape marks it defaultPrevented).
 document.addEventListener('keydown', e => {
-  if (window.katanSettlement.handleKeydown(e)) return;
-  if (e.key === 'Escape') { if (!['discard','steal'].includes(modalKind)) closeModal(); pendingBuild = null; pickMode = null; if (S) render(); }
-  if (e.key === 'Tab' && !$('#modal').hidden) {
-    const nodes = [...$('#modalCard').querySelectorAll('button:not(:disabled),input:not(:disabled),select:not(:disabled),a[href]')];
-    const first = nodes[0], last = nodes.at(-1);
-    if (e.shiftKey && (document.activeElement === first || document.activeElement === $('#modalCard'))) { e.preventDefault(); last?.focus(); }
-    else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first?.focus(); }
-  }
+  if (e.key !== 'Escape' || e.defaultPrevented) return;
+  if (window.katanDialogs?.vueKind || window.katanDialogs?.state?.settlementOpen) return;
+  if (pendingBuild === null && pickMode === null) return;
+  pendingBuild = null;
+  pickMode = null;
+  if (S) render();
 });
 
-const bundlePlain = bundle => RES.filter(r => bundle?.[r]).map(r => `${CN[r]} ${bundle[r]} 张`).join('、');
-const offerSignature = o => `${S.id}|${o.from}|${RES.map(r => o.give?.[r] || 0).join(',')}|${RES.map(r => o.want?.[r] || 0).join(',')}`;
-function offerRowsHTML(bundle) {
-  const rows = RES.filter(r => (bundle?.[r] || 0) > 0);
-  return rows.map(r => `<span class="tp-res-row">${resourceIcon(r)}<span class="tp-res-name">${CN[r]}</span><span class="tp-res-count">×${bundle[r]}</span></span>`).join('');
-}
-function offerAvailableHTML(player) {
-  const res = player?.res || {};
-  return RES.map(r => {
-    const count = res[r] || 0;
-    return `<span class="tp-avail-item res-${r}${count === 0 ? ' is-empty' : ''}" title="${CN[r]}：${count} 张" aria-label="${CN[r]} ${count} 张">${resourceIcon(r)}<span class="tp-avail-count">${count}</span></span>`;
-  }).join('');
-}
-function offerResponseHTML(o, view) {
-  if (view === 'incoming') return '';
-  const players = i => S.players[i];
-  const chip = (i, kind, label) => {
-    const p = players(i);
-    if (!p) return '';
-    return `<span class="tp-respond is-${kind}"><i style="background:${esc(playerColor(p.color))}"></i>${esc(p.name)}<small>${label}</small></span>`;
-  };
-  const chips = [];
-  if (view === 'outgoing') {
-    for (const i of o.targets || []) chips.push(chip(i, 'waiting', '等待'));
-    for (const i of o.rejected || []) chips.push(chip(i, 'rejected', '已拒绝'));
-  } else {
-    if (o.acceptedBy != null) chips.push(chip(o.acceptedBy, 'accepted', '已接受'));
-    for (const i of o.rejected || []) if (i !== o.acceptedBy) chips.push(chip(i, 'rejected', '已拒绝'));
-    for (const i of o.targets || []) chips.push(chip(i, 'waiting', '未回应'));
+/* ---------- 弹窗（仅薄转发） ---------- */
+// Every ordinary dialog (trade, development cards, resource choices, discard,
+// steal, help) is a Vue template under #vueModalHost. The classic page only
+// forwards its action-bar / hand / test-compatibility entries to the typed
+// controller; it never writes #modal or #modalCard.
+function focusOperationEntry() {
+  for (const selector of ['#handTray .hand-dev', '#actionbar .abtn', '#actionbar button', '#helpBtn', '#statsBtn', '#board']) {
+    const target = [...document.querySelectorAll(selector)].find(node =>
+      node instanceof HTMLElement && node.isConnected && node.getClientRects().length > 0 && getComputedStyle(node).visibility !== 'hidden');
+    if (target) { target.focus({ preventScroll: true }); return target; }
   }
-  if (!chips.length) return '';
-  return `<div class="tp-responses" aria-label="回应情况"><span class="tp-responses-label">回应情况</span>${chips.join('')}</div>`;
+  return null;
 }
-function hideOfferDialog() {
-  const dlg = $('#offerDialog');
-  if (!dlg) return;
-  if (!dlg.hidden) dlg.hidden = true;
-  offerDialogRenderKey = '';
-}
-function renderOfferDialog(o, view) {
-  const dlg = $('#offerDialog'), card = $('#offerDialogCard');
-  if (!dlg || !card) return;
-  const fromViewer = o.from === S.viewer;
-  const receive = fromViewer ? o.want : o.give;
-  const pay = fromViewer ? o.give : o.want;
-  const acceptReason = view === 'incoming' ? (S.eventPending ? '请先完成弃牌、移动强盗或抢牌' : resourceShortage(o.want)) : '';
-  const rejectReason = '';
-  const viewKey = [view, offerSignature(o), o.acceptedBy ?? '', (o.rejected || []).join(','), (o.targets || []).join(','), S.viewer,
-    RES.map(r => me()?.res?.[r] ?? 0).join(','), S.eventPending, S.current, S.phase].join('|');
-  const wasHidden = dlg.hidden;
-  if (viewKey !== offerDialogRenderKey) {
-    const title = view === 'incoming' ? '收到交易提案' : view === 'outgoing' ? '等待交易回复' : view === 'accepted' ? '交易已成交' : '交易未达成';
-    let subtitle;
-    if (view === 'incoming') {
-      subtitle = `${o.fromName} 向你发起资源交易`;
-    } else if (view === 'outgoing') {
-      subtitle = '你向其他玩家发起资源交易';
-    } else if (view === 'accepted') {
-      const acceptor = S.players[o.acceptedBy];
-      subtitle = o.acceptedBy === S.viewer ? `你接受了 ${o.fromName} 的交易` : `${acceptor?.name || '对方'} 接受了交易`;
-    } else {
-      subtitle = '所有受邀玩家均已拒绝';
-    }
-    const leftRows = RES.filter(r => (receive?.[r] || 0) > 0).length;
-    const rightRows = RES.filter(r => (pay?.[r] || 0) > 0).length;
-    const art = view === 'incoming' ? '/assets/ui/trade-proposal-incoming.webp' : '/assets/ui/trade-proposal.webp';
-    const actions = view === 'incoming'
-      ? `<button type="button" class="tp-action tp-reject" aria-label="拒绝交易" ${unavailable(rejectReason)} onclick="act({type:'rejectOffer'})"></button>
-         <button type="button" class="tp-action tp-accept" aria-label="接受交易" ${unavailable(acceptReason)} onclick="act({type:'acceptOffer'})"></button>`
-      : view === 'outgoing'
-      ? `<div class="tp-own-actions"><button type="button" class="tp-own-btn" onclick="dismissOfferDialog()">收起</button><button type="button" class="tp-own-btn danger" onclick="act({type:'cancelOffer'})">取消提案</button></div>`
-      : `<div class="tp-own-actions single"><button type="button" class="tp-own-btn primary" onclick="dismissOfferDialog()">关闭</button></div>`;
-    card.innerHTML = `<div class="tp-frame">
-        <img class="tp-art" src="${art}" alt="" draggable="false">
-        <h2 class="sr-only" id="offerDialogTitle">${esc(title)}</h2>
-        <p class="sr-only">${esc(subtitle)}：你将获得 ${esc(bundlePlain(receive))}，你需要支付 ${esc(bundlePlain(pay))}。</p>
-        <button type="button" class="tp-close" aria-label="收起交易提案" onclick="dismissOfferDialog()"></button>
-        <div class="tp-name" style="--offer-color:${esc(playerColor(o.fromColor))}" title="${esc(o.fromName)}">${esc(o.fromName)}</div>
-        ${view === 'incoming' ? '' : `<div class="tp-title"><span>${esc(title)}</span></div>`}
-        <div class="tp-subtitle"><span>${esc(subtitle)}</span></div>
-        <div class="tp-res tp-res-left" data-rows="${leftRows}">${offerRowsHTML(receive)}</div>
-        <div class="tp-res tp-res-right" data-rows="${rightRows}">${offerRowsHTML(pay)}</div>
-        <div class="tp-avail" role="group" aria-label="当前玩家可用资源">${offerAvailableHTML(me())}</div>
-        ${actions}
-      </div>${offerResponseHTML(o, view)}`;
-    offerDialogRenderKey = viewKey;
-  }
-  dlg.hidden = false;
-  if (wasHidden && $('#modal').hidden && !document.hidden) {
-    requestAnimationFrame(() => { if (!dlg.hidden) card.focus({ preventScroll: true }); });
-  }
-}
-window.dismissOfferDialog = () => {
-  if (S?.offer) offerDialogDismissedKey = offerSignature(S.offer);
-  else if (S?.lastOffer) offerOutcomeDismissedAt = S.lastOffer.at;
-  render();
-};
-window.reopenOfferDialog = () => { offerDialogDismissedKey = ''; render(); };
-$('#offerDialog')?.addEventListener('click', e => { if (e.target.id === 'offerDialog') window.dismissOfferDialog(); });
-document.addEventListener('keydown', e => {
-  if (e.key !== 'Escape') return;
-  const dlg = $('#offerDialog');
-  if (!dlg || dlg.hidden || !$('#modal').hidden) return;
-  window.dismissOfferDialog();
-}, true);
-function renderOfferBar() {
-  const bar = $('#offerBar'), o = S.offer, last = S.lastOffer;
-  if (o) {
-    const isOfferor = o.from === S.viewer;
-    const isTarget = S.viewer >= 0 && o.targets?.includes(S.viewer);
-    if (!isOfferor && !isTarget) { bar.hidden = true; bar.innerHTML = ''; hideOfferDialog(); return; }
-    offerActiveKey = offerSignature(o);
-    if (offerDialogDismissedKey === offerSignature(o)) {
-      bar.hidden = false;
-      bar.innerHTML = isOfferor
-        ? `<span>📜 你的交易提案 · 等待 ${o.targets?.length || 0} 人回复</span><button class="btn tiny primary" onclick="reopenOfferDialog()">查看提案</button><button class="btn tiny" onclick="act({type:'cancelOffer'})">取消</button>`
-        : `<span>📜 ${esc(o.fromName)} 的交易提案 · 你获得 ${bundleLabel(o.give)} · 你付出 ${bundleLabel(o.want)}</span><button class="btn tiny primary" onclick="reopenOfferDialog()">查看提案</button>`;
-      hideOfferDialog();
-    } else {
-      bar.hidden = true; bar.innerHTML = '';
-      renderOfferDialog(o, isOfferor ? 'outgoing' : 'incoming');
-    }
-    return;
-  }
-  offerDialogDismissedKey = '';
-  if (last && last.at !== offerOutcomeDismissedAt && offerActiveKey === offerSignature(last)
-    && (last.from === S.viewer || last.acceptedBy === S.viewer)) {
-    bar.hidden = true; bar.innerHTML = '';
-    renderOfferDialog(last, last.acceptedBy == null ? 'rejected' : 'accepted');
-    return;
-  }
-  if (last && offerActiveKey === offerSignature(last) && last.at === offerOutcomeDismissedAt) offerActiveKey = '';
-  bar.hidden = true; bar.innerHTML = '';
-  hideOfferDialog();
-}
-
-/* ---------- 弹窗 ---------- */
-let modalFocus = null, devPress = null;
-function clearDevPress() {
-  if (!devPress) return;
-  clearTimeout(devPress.timer);
-  devPress = null;
-}
-function closeDevCardTips(except = null) {
-  for (const card of document.querySelectorAll('.dev-card.is-explaining')) {
-    if (card !== except) card.classList.remove('is-explaining');
-  }
-}
-function closeModal() { clearDevPress(); closeDevCardTips(); modalKind = null; $('#modal').hidden = true; if (modalFocus?.isConnected) modalFocus.focus(); }
-function openModal(html, kind = 'x') { clearDevPress(); closeDevCardTips(); if ($('#modal').hidden) modalFocus = document.activeElement; modalKind = kind; $('#modalCard').innerHTML = html; $('#modal').hidden = false; $('#modalCard').focus({preventScroll:true}); renderTurnTimer(); }
-$('#modal').addEventListener('click', e => { if (e.target.id === 'modal' && modalKind !== 'discard') closeModal(); });
-document.addEventListener('pointerdown', e => {
-  clearDevPress();
-  const art = e.target.closest?.('.dev-card-art');
-  if (!art) { closeDevCardTips(); return; }
-  if (e.pointerType === 'mouse') return;
-  const card = art.closest('.dev-card');
-  if (!card) return;
-  closeDevCardTips(card);
-  devPress = { art, card, x: e.clientX, y: e.clientY, timer: setTimeout(() => {
-    devPress = null;
-    if (!art.isConnected || !card.isConnected) return;
-    const open = !card.classList.contains('is-explaining');
-    closeDevCardTips(card);
-    card.classList.toggle('is-explaining', open);
-    if (open && navigator.vibrate) { try { navigator.vibrate(8); } catch {} }
-  }, 520) };
-}, { passive: true });
-document.addEventListener('pointermove', e => {
-  if (!devPress) return;
-  if (Math.hypot(e.clientX - devPress.x, e.clientY - devPress.y) > 10) clearDevPress();
-}, { passive: true });
-document.addEventListener('pointerup', clearDevPress, { passive: true });
-document.addEventListener('pointercancel', clearDevPress, { passive: true });
-document.addEventListener('contextmenu', e => { if (e.target.closest?.('.dev-card-art')) e.preventDefault(); });
-// Keep mouse hover explanations working on hybrid/touch-first devices where the
-// primary-pointer media query reports hover:none even though a mouse is active.
-document.addEventListener('pointerover', e => {
-  if (e.pointerType !== 'mouse') return;
-  const art = e.target.closest?.('.dev-card-art');
-  const card = art?.closest('.dev-card');
-  if (!card) return;
-  closeDevCardTips(card);
-  card.classList.add('is-explaining');
-});
-document.addEventListener('pointerout', e => {
-  if (e.pointerType !== 'mouse') return;
-  const card = e.target.closest?.('.dev-card');
-  if (!card || card.contains(e.relatedTarget)) return;
-  if (!card.querySelector('.dev-card-art')?.matches(':focus-visible')) card.classList.remove('is-explaining');
-});
-
-window.openCards = () => {
-  if (!S.cards || !me()) return;
-  const c = S.cards, fresh = c.fresh || [];
-  const turn = S.viewer === S.current && S.phase === 'play';
-  const types = {knight:['骑士','移动强盗，并从相邻玩家处抢一张资源。',"act({type:'playKnight'});closeModal()"],road:['筑路工','免费修建两段道路，不需要消耗资源。',"act({type:'playRoad'});closeModal()"],year:['丰收之年','从银行选择两张资源，可以选同一种。','openYear()'],mono:['垄断之年','选一种资源，收取其他所有玩家手中的该资源。','openMono()']};
-  const rows = Object.entries(types).filter(([t])=>c[t]>0).map(([t,[label,desc,action]])=> {
-    const ready = c[t] - fresh.filter(x=>x===t).length;
-    const reason = !turn ? '等待自己的回合' : S.eventPending || S.roadBuildLeft ? '先完成当前事件' : S.devPlayed ? '本回合已使用发展卡' : !ready ? '新购入 · 下回合可用' : t==='road' && !S.legal?.canPlayRoad ? '暂无可修建的道路' : '';
-    const status = reason || '可用 '+ready+' 张';
-    return `<div class="dev-card dev-${t}${reason?' is-unavailable':''}" data-dev="${t}"><button type="button" class="dev-card-art" aria-label="${label}发展卡：${desc} ${status}"><img src="/assets/ui/dev-${t}.webp" alt="${label}发展卡" draggable="false"/><span class="dev-count" title="持有 ${c[t]} 张">×${c[t]}</span><span class="dev-info-hint" aria-hidden="true"><span class="for-hover">ⓘ 悬停查看说明</span><span class="for-touch">ⓘ 长按查看说明</span></span><span class="dev-tooltip" role="tooltip"><strong>${label}</strong><span>${desc}</span><small>${status}</small></span></button><button class="btn ${reason?'':'primary'}" ${unavailable(reason)} onclick="${action}">${reason?'暂不可用':'打出这张卡'}</button></div>`;
-  });
-  openModal(`<div class="dev-modal-head"><div><span class="eyebrow">YOUR DEVELOPMENT</span><h3>每张卡，都是新的可能</h3><p class="tip">每回合可打一张行动发展卡，新购入的卡要等下回合。</p></div><div class="dev-deck" aria-hidden="true"><img class="dev-deck-art dev-deck-under" src="/assets/ui/dev-card-back.webp" alt=""/><img class="dev-deck-art" src="/assets/ui/dev-card-back.webp" alt=""/></div></div><div class="dev-grid">${rows.join('')}</div>${!rows.length ? '<div class="empty-state dev-empty">还没有行动发展卡。<br>用羊毛、小麦、矿石各一张购买。</div>' : ''}<div class="dev-vp"><img class="dev-vp-art" src="/assets/ui/dev-vp.webp" alt="" aria-hidden="true"/><span><b>胜利点卡 · ${me().dev.vp} 张</b><small>已自动计入自己的分数</small></span></div><div class="mbtns"><button class="btn" onclick="closeModal()">返回棋盘</button></div>`, 'cards');
-};
-window.openYear = () => {
-  openModal(`<h3>🌻 丰收之年 — 从银行领 2 张资源</h3>
-    <div class="mrow">${RES.map(r => `<button class="btn year-choice" data-res="${r}" onclick="yearPick('${r}')">${resourceIcon(r)} ${CN[r]} <small>剩 ${S.bank?.[r] ?? 0}</small></button>`).join('')}</div>
-    <div class="mrow">已选: <b id="yearSel">无</b><button class="text-btn" onclick="openYear()">重新选择</button></div>
-    <div class="mbtns"><button class="btn" onclick="closeModal()">取消</button>
-    <button id="yearConfirm" class="btn primary" onclick="yearOk()" ${unavailable("请选择 2 张资源")}>确认</button></div>`);
-  window._year = [];
-  window.yearPick = (r) => {
-    if (window._year.length >= 2 || window._year.filter(x => x === r).length >= (S.bank?.[r] || 0)) return;
-    window._year.push(r);
-    $('#yearSel').innerHTML = window._year.map(x => resourceIcon(x) + CN[x]).join(' + ');
-    setUnavailable($('#yearConfirm'), window._year.length !== 2 ? '请选择 2 张资源' : '');
-    document.querySelectorAll('.year-choice').forEach(b => { setUnavailable(b, window._year.length >= 2 ? '已选满 2 张，请重新选择后再修改' : window._year.filter(x => x === b.dataset.res).length >= (S.bank?.[b.dataset.res] || 0) ? '银行的这类资源已选完' : ''); });
-  };
-  document.querySelectorAll('.year-choice').forEach(b => { setUnavailable(b, !S.bank?.[b.dataset.res] ? '银行已没有这类资源' : ''); });
-  window.yearOk = () => { if (window._year.length !== 2) return toast('请选择 2 张资源'); act({ type: 'playYear', r1: window._year[0], r2: window._year[1] }); closeModal(); };
-};
-window.openMono = () => {
-  openModal(`<h3>🏦 垄断之年 — 选一种资源，全场交给你</h3>
-    <div class="mrow">${RES.map(r => `<button class="btn" onclick="act({type:'playMono',res:'${r}'});closeModal()">${resourceIcon(r)} ${CN[r]}</button>`).join('')}</div>
-    <div class="mbtns"><button class="btn" onclick="closeModal()">取消</button></div>`);
-};
-
+// Compatibility openers for classic inline handlers and the existing browser
+// regression fixtures; each one only forwards to the typed controller.
+window.openCards = () => { if (S?.cards && me()) window.katanDialogs.open('cards'); };
+window.openYear = () => window.katanDialogs.open('year');
+window.openMono = () => window.katanDialogs.open('mono');
 window.openTrade = () => {
-  const m = me(); if (!m) return toast('观战时不能发起交易');
-  const r = m.res || {};
-  const rate = (g) => me().ports?.[g] || 4;
-  const bundleInputs = (prefix, max) => RES.map(res => `<div class="trade-res-row"><span class="trade-res-label">${resourceIcon(res)}<span>${CN[res]}<small id="${prefix}_state_${res}"></small></span></span><div class="stepper"><button type="button" aria-label="减少${CN[res]}" onclick="tradeStep('${prefix}_${res}',-1)">−</button><input aria-label="${prefix==='give'?'给出':'想要'}${CN[res]}数量" id="${prefix}_${res}" type="number" min="0" max="${max(res)}" value="0" readonly tabindex="-1"><button type="button" aria-label="增加${CN[res]}" onclick="tradeStep('${prefix}_${res}',1)">＋</button></div></div>`).join('');
-  const targetInputs = S.players.map((p, i) => i === S.viewer ? '' : `<label class="trade-person"><input type="checkbox" class="trade-target" value="${i}" checked><span class="dot" style="background:${playerColor(p.color)}"></span>${esc(p.name)}</label>`).join('');
-  openModal(`<div id="tradeTimer" class="turn-timer turn-timer--trade" data-turn-timer role="timer" aria-live="off" hidden></div><div class="trade-scroll"><span class="eyebrow">A FAIR EXCHANGE</span><h3>让每一张资源，物尽其用</h3>
-    <div class="trade-inventory" aria-label="我的资源与银行库存">${RES.map(res => `<div class="res-${res}">${resourceIcon(res)}<span>${CN[res]}</span><strong id="stock_${res}"></strong><small id="bank_stock_${res}"></small></div>`).join('')}</div>
-    <div class="trade-title">银行交易 <span>有港口时自动采用最优比例</span></div>
-    <div class="mrow">出 <select id="bg"></select><b id="bn">4</b> 张 → 得 1 张 <select id="bw"></select>
-    <button id="bankConfirm" class="btn tiny primary" onclick="bankGo()">成交</button></div><p id="bankPreview" class="trade-preview" aria-live="polite"></p>
-    <div class="trade-title">玩家交易 <span>可组合多种资源</span></div>
-    <div class="trade-grid"><div><b>我给出</b>${bundleInputs('give', res => r[res] || 0)}</div><div><b>我想要</b>${bundleInputs('want', () => BANK_SIZE)}</div></div>
-    <p id="tradePreview" class="trade-preview" aria-live="polite"></p><div class="trade-title">发送给</div><div class="trade-targets">${targetInputs}</div></div>
-    <div class="trade-actions"><button class="btn" onclick="closeModal()">关闭</button><button id="offerConfirm" class="btn primary" onclick="offerGo()">发出提案</button></div>`, 'trade');
-  $('#bg').innerHTML = RES.map(x => `<option value="${x}">${CN[x]}（持有${r[x]}）</option>`).join('');
-  $('#bw').innerHTML = RES.map(x => `<option value="${x}">${CN[x]}（银行${S.bank?.[x] ?? BANK_SIZE}）</option>`).join('');
-  $('#bw').value = 'brick';
-  const readBundle = prefix => Object.fromEntries(RES.map(res => [res, +$('#' + prefix + '_' + res).value]));
-  const validBundle = b => RES.every(res => Number.isInteger(b[res]) && b[res] >= 0 && b[res] <= BANK_SIZE);
-  const countBundle = b => RES.reduce((n, res) => n + b[res], 0);
-  window.tradeStep = (id, delta) => { const input = $('#' + id); const next = +input.value + delta; if (next < 0) return toast('数量已经为 0'); if (next > +input.max) return toast(id.startsWith('give') ? '持有的这类资源已全部选中' : `每种资源最多 ${BANK_SIZE} 张`); input.value = next; updateTrade(); };
-  const updateTrade = window.refreshTrade = () => {
-    const r = me().res;
-    const give = readBundle('give'), want = readBundle('want');
-    RES.forEach(res => {
-      $('#give_' + res).max = r[res];
-      $('#stock_' + res).textContent = `持有 ${r[res]}`;
-      $('#bank_stock_' + res).textContent = `银行 ${S.bank?.[res] ?? 0}`;
-      $('#give_state_' + res).textContent = `选 ${give[res]} · 剩 ${Math.max(0,r[res] - give[res])}`;
-      $('#want_state_' + res).textContent = `成交后 ${r[res] - give[res] + want[res]} 张`;
-      $('#give_state_' + res).classList.toggle('shortage', give[res] > r[res]);
-      $('#bg').querySelector(`[value="${res}"]`).textContent = `${CN[res]}（持有 ${r[res]}）`;
-      $('#bw').querySelector(`[value="${res}"]`).textContent = `${CN[res]}（银行 ${S.bank?.[res] ?? 0}）`;
-    });
-    $('#bn').textContent = rate($('#bg').value);
-    const bankGive = $('#bg').value, bankWant = $('#bw').value;
-    $('#bankPreview').textContent = bankGive === bankWant ? '请选择两种不同的资源' : `成交后：${CN[bankGive]}剩 ${Math.max(0,r[bankGive] - rate(bankGive))} 张，${CN[bankWant]}共 ${r[bankWant] + 1} 张 · 银行${CN[bankWant]}余 ${Math.max(0,(S.bank?.[bankWant] || 0) - 1)} 张`;
-    $('#tradePreview').textContent = `本次给出 ${countBundle(give)} 张，换回 ${countBundle(want)} 张 · 对方各类手牌保密，以实际回复为准`;
-    setUnavailable($('#bankConfirm'), actionReason('trade') || (bankGive === bankWant ? '请选择两种不同的资源' : r[bankGive] < rate(bankGive) ? `资源不足：需要 ${rate(bankGive)} 张${CN[bankGive]}，当前只有 ${r[bankGive]} 张` : !S.bank?.[bankWant] ? `银行已没有${CN[bankWant]}` : ''));
-    setUnavailable($('#offerConfirm'), actionReason('trade') || (S.offer ? '请先等待或取消当前交易提案' : !validBundle(give) || !validBundle(want) ? '请选择有效的资源数量' : !countBundle(give) ? '请先选择要给出的资源' : !countBundle(want) ? '请先选择想要的资源' : RES.every(res => give[res] === want[res]) ? '给出和想要的资源不能完全相同' : resourceShortage(give) || (!document.querySelector('.trade-target:checked') ? '请至少选择一位交易对象' : '')));
-  };
-  ['#bg', '#bw'].forEach(id => $(id).addEventListener('input', updateTrade));
-  document.querySelectorAll('.trade-grid input, .trade-target').forEach(input => input.addEventListener('input', updateTrade));
-  updateTrade();
-  window.bankGo = () => { if ($('#bankConfirm').getAttribute('aria-disabled') === 'true') return toast($('#bankConfirm').dataset.disabledReason); act({ type: 'bankTrade', give: $('#bg').value, want: $('#bw').value }); closeModal(); };
-  window.offerGo = () => {
-    if ($('#offerConfirm').getAttribute('aria-disabled') === 'true') return toast($('#offerConfirm').dataset.disabledReason);
-    const targets = [...document.querySelectorAll('.trade-target:checked')].map(x => +x.value);
-    act({ type: 'offerTrade', give: readBundle('give'), want: readBundle('want'), targets }); closeModal();
-  };
+  if (!me()?.res) return toast('观战时不能发起交易');
+  window.katanDialogs.open('trade');
 };
+window.closeModal = reason => window.katanDialogs.close(reason || 'button');
 
+// Forced discard/steal tasks are reconciled with every snapshot publication and
+// explicit render by the typed controller; this thin entry remains for the
+// existing callers (render() and the browser regression fixtures).
 function renderModals() {
-  const m = me();
-  if (S.phase === 'over') {
-    if (!$('#modal').hidden) closeModal();
-    return;
-  }
-  if (S.stealFrom?.length && S.viewer === S.current) {
-    if (modalKind !== 'steal') {
-      modalKind = 'steal';
-      const btns = S.stealFrom.map(i => { const p = S.players[i]; return `<button class="stealbtn" onclick="act({type:'steal',from:${i}});closeModal()"><span class="dot" style="background:${playerColor(p.color)}"></span>抢 <b>${esc(p.name)}</b>（手里 ${p.total} 张）</button>`; }).join('');
-      openModal(`<h3>🥷 强盗来袭 — 选择抢劫目标</h3>${btns}`, 'steal');
-    }
-    return;
-  }
-  if (m?.needDiscard) {
-    if (modalKind !== 'discard') {
-      const need = Math.floor(m.total / 2);
-      const cards = RES.flatMap(r => Array.from({ length: m.res[r] }, (_, i) => ({ r, i })));
-      const picked = new Set();
-      openModal(`<div class="discard-head"><span class="discard-mark">🃏</span><div><h3>选择要弃的资源卡</h3><p>掷出 7 · 手牌 ${m.total} 张 · 需弃 ${need} 张</p></div></div>
-        <div class="discard-progress"><span>已选 <b id="dSelected">0</b> / ${need}</span><span id="dLeft">再选 ${need} 张</span></div>
-        <div class="discard-cards" id="discCards">${cards.map(({ r, i }) => `<button type="button" class="resource-card res-${r}" data-key="${r}-${i}" data-res="${r}" aria-pressed="false" aria-label="选择${CN[r]}卡"><span class="resource-card-art">${resourceIcon(r)}</span><span class="resource-card-name">${CN[r]}</span><span class="resource-card-check">✓</span></button>`).join('')}</div>
-        <div class="discard-actions"><button class="btn" id="discAuto" type="button">帮我选择</button><button class="btn primary" id="discOk" type="button" ${unavailable(`请先选满 ${need} 张资源卡`)}>确认弃牌</button></div>`, 'discard');
-      const refresh = () => {
-        $('#dSelected').textContent = picked.size;
-        $('#dLeft').textContent = picked.size === need ? '可以弃牌' : `再选 ${need - picked.size} 张`;
-        setUnavailable($('#discOk'), picked.size !== need ? `还需选择 ${need - picked.size} 张资源卡` : '');
-        $('#discCards').querySelectorAll('.resource-card').forEach(card => {
-          const selected = picked.has(card.dataset.key);
-          card.classList.toggle('selected', selected);
-          card.setAttribute('aria-pressed', String(selected));
-          setUnavailable(card, !selected && picked.size >= need ? '已选够弃牌数量，可先取消一张再更换' : '');
-        });
-      };
-      $('#discCards').addEventListener('click', e => {
-        const card = e.target.closest('.resource-card');
-        if (!card) return;
-        const key = card.dataset.key;
-        if (picked.has(key)) picked.delete(key);
-        else if (picked.size < need) picked.add(key);
-        refresh();
-      });
-      $('#discAuto').onclick = () => {
-        picked.clear();
-        for (const card of [...cards].sort(() => Math.random() - .5).slice(0, need)) picked.add(`${card.r}-${card.i}`);
-        refresh();
-      };
-      $('#discOk').onclick = () => {
-        if (picked.size !== need) return;
-        const selected = Object.fromEntries(RES.map(r => [r, 0]));
-        for (const key of picked) selected[key.split('-')[0]]++;
-        act({ type: 'discard', res: selected });
-      };
-    }
-    return;
-  }
-  if (modalKind === 'discard' || modalKind === 'steal') { modalKind = null; $('#modal').hidden = true; }
+  window.katanBridge.notifySnapshot();
+  window.katanDialogs.renderForced(S);
 }
-window.closeModal = closeModal;
 
 window.katanPresentation = {
   beforeSnapshot, afterSnapshot, resetGame: resetGamePresentation, showRoom: presentRoom,
   renderBotProgress, connectionStatus, disconnected, error: presentError, toast, copyLink,
-  openCards: window.openCards, closeModal,
+  focusOperationEntry,
 };

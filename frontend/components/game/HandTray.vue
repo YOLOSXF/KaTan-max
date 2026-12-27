@@ -1,11 +1,11 @@
 <script setup lang="ts">
 import { computed, onUnmounted, reactive } from 'vue'
 import { displayOwnRes, displayTotal, ownPlayer, snapshot } from '../../state/game'
+import { openDialog } from '../../state/dialogs'
+import { resourceNames as labels, resources } from '../../state/resources'
 import type { Resource } from '../../types/game'
 import { bindDockHover } from './dockHover'
 
-const labels: Record<Resource, string> = { wood: '木材', brick: '砖块', sheep: '羊毛', wheat: '小麦', ore: '矿石' }
-const resources = Object.keys(labels) as Resource[]
 const fallback = reactive(new Set<Resource>())
 const hand = computed(() => {
   const state = snapshot.value
@@ -16,7 +16,7 @@ const hand = computed(() => {
     cards: resources.map(resource => ({ resource, label: labels[resource], count: displayOwnRes(resource) })),
   }
 })
-const openCards = () => window.katanPresentation.openCards()
+function openCards() { if (snapshot.value?.cards && ownPlayer.value) openDialog('cards') }
 onUnmounted(bindDockHover(document.getElementById('handTray')!, '.hand-card,.hand-dev'))
 </script>
 

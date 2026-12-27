@@ -104,3 +104,21 @@ const palette: Record<string, string> = {
 export function playerColor(color: string) {
   return palette[color] ?? color
 }
+
+// Shared by the classic action bar and the composer. These are the existing
+// availability explanations; the server still decides action legality.
+export function turnActionReason(action: string): string {
+  const state = snapshot.value
+  const player = state?.players[state.viewer]
+  if (!state || !player?.res) return '你正在观战，不能操作其他玩家的回合'
+  if (state.phase === 'over') return '本局已结束'
+  if (state.phase === 'setup') return '请先完成初始摆放'
+  if (state.viewer !== state.current) return '还没轮到你，请等待自己的回合'
+  if (state.discardCount) return player.needDiscard ? '请先选择并确认要弃掉的资源卡' : '请等待其他玩家完成弃牌'
+  if (state.robberPending) return '请先移动强盗'
+  if (state.stealPending) return '请先选择抢牌目标'
+  if (action === 'trade' && state.eventPending) return '请先完成弃牌、移动强盗或抢牌'
+  if (state.roadBuildLeft && action !== 'road') return '请先完成筑路工的免费道路'
+  if (action === 'roll') return state.rolled ? '本回合已经掷过骰子' : ''
+  return !state.rolled && !(action === 'road' && state.roadBuildLeft) ? '请先掷骰子' : ''
+}

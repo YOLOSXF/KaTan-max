@@ -16,7 +16,7 @@
 
 ---
 
-KaTan-Max 是 KatanPro 的轻量渐进式重构版本：Vue 3 + TypeScript 管理大厅、房间、玩家面板、手牌和结算，通信与游戏状态已模块化；继续复用原有 Canvas、交易/发展卡弹窗与服务端规则。Vite 只负责开发与构建，生产仍是一个 Node.js + ws 服务，后端运行时仅依赖 ws。掷骰产出资源，交易与谈判换取所需，把村庄升级为城市；率先达到目标分数者获胜。支持 2–8 人房间、可加入对局的机器人、大模型驱动的 AI 对手，以及从 19 格到 73 格的多种地图。
+KaTan-Max 是 KatanPro 的轻量渐进式重构版本：Vue 3 + TypeScript 管理大厅、房间、玩家面板、手牌、结算、计时牌，以及交易、提案、发展卡、弃牌/抢牌和帮助等全部弹窗交互，通信与游戏状态已模块化；继续复用原有 Canvas、操作栏/日志/HUD、骰子与资源动画和服务端规则。Vite 只负责开发与构建，生产仍是一个 Node.js + ws 服务，后端运行时仅依赖 ws。掷骰产出资源，交易与谈判换取所需，把村庄升级为城市；率先达到目标分数者获胜。支持 2–8 人房间、可加入对局的机器人、大模型驱动的 AI 对手，以及从 19 格到 73 格的多种地图。
 
 <table>
   <tr>
@@ -70,7 +70,7 @@ npm start
 HOST=0.0.0.0 PORT=52001 npm start
 ```
 
-推荐在开发机执行 `npm run release`，只传输 `dist/katanpro-release/`，目标机执行 `npm ci --omit=dev && npm start`。文件传输、systemd、HTTPS 与单文件部署见 [DEPLOY.md](DEPLOY.md)。重构边界与后续迁移说明见 [docs/REFACTOR.md](docs/REFACTOR.md)。
+推荐在开发机执行 `npm run release`，只传输 `dist/katanpro-release/`，目标机执行 `npm ci --omit=dev && npm start`。文件传输、systemd、HTTPS 与单文件部署见 [DEPLOY.md](DEPLOY.md)。重构边界与后续迁移说明见 [docs/REFACTOR.md](docs/REFACTOR.md)，第三阶段整体验收与实测见 [docs/PHASE3_VALIDATION.md](docs/PHASE3_VALIDATION.md)。
 
 > 注意：房间与对局状态保存在内存中，重启服务会清空进行中的游戏。对公网开放时建议在前面加一层 HTTPS 反向代理（如 Nginx、Caddy）：房间密码通过 WebSocket 连接地址传输，页面在 HTTPS 下会自动改用 `wss://`。
 
@@ -165,11 +165,12 @@ AI 难度分为「低／中／高／极高／最高」，默认「中」。低�
 npm test              # 单元测试 + 完整对局模拟
 npm run test:ui       # 无头浏览器回归
 npm run test:timer-ui # 行动倒计时浏览器回归
+npm run test:interaction-ui # 交互弹窗浏览器回归（先 build:client）
 ```
 
 - **单元与网络测试**：双人联机与 AI 回退、密码与观战权限、刷新恢复席位、资源短缺、抢牌隐私、发展卡、最长路并列、胜利时机、多人交易、行动倒计时与超时自动推进
 - **对局模拟**：2／3／4／6／8 人完整对局，逐步检查资源守恒与建筑上限，覆盖 AI 等待人类弃牌等调度场景
-- **浏览器回归**：自动启动独立测试服务与无头 Chrome，覆盖三人开局、棋盘点击、报价响应、页面刷新、移动端触摸手势、本局结算排行榜与 320–1440 像素宽度；截图保存在 `artifacts/ui/` 与 `artifacts/settlement-ui/`。macOS 自动寻找 Chrome，其他环境可设置 `CHROME_BIN`
+- **浏览器回归**：自动启动独立测试服务与无头 Chrome，覆盖三人开局、棋盘点击、报价响应、页面刷新、移动端触摸手势、本局结算排行榜与 320–1440 像素宽度，以及倒计时和交互弹窗（交易/提案、发展卡、弃牌/抢牌、帮助、焦点与 DOM 所有权）；截图保存在 `artifacts/ui/`、`artifacts/settlement-ui/` 与 `artifacts/phase3-ui/`。macOS 自动寻找 Chrome，其他环境可设置 `CHROME_BIN`。CI 运行上述类型检查、Node 与三套浏览器回归，再构建并冒烟验证 SEA 与最小发布目录；第三阶段结果与限制见 [docs/PHASE3_VALIDATION.md](docs/PHASE3_VALIDATION.md)。
 
 ## 项目结构
 
@@ -177,15 +178,18 @@ npm run test:timer-ui # 行动倒计时浏览器回归
 frontend/
   main.ts                  # Vue 启动与过渡脚本按序加载
   App.vue                  # 大厅布局
-  components/              # Vue 大厅、房间与 game/ 玩家/手牌/结算组件
+  components/              # Vue 大厅、房间与 game/ 玩家/手牌/结算/计时组件及 dialogs/ 全部交互弹窗
   state/lobby.ts           # 大厅与目录请求
   state/game.ts            # 真实游戏快照与独立动画显示计数
   state/settlement.ts      # 结算开关、重开和焦点管理
+  state/clock.ts           # 唯一显示 tick：快照锚定的服务端时间与倒计时计算
+  state/dialogs.ts         # 普通弹窗/强制任务的单一控制器（不生成 DOM）
+  state/trade.ts、development.ts、forced-actions.ts # 交易草稿与提案、发展卡与择牌、弃牌/抢牌校验
   transport/               # 类型化消息、WebSocket、身份与重连
   bridge/legacy.ts         # 剩余经典脚本的有限转发接口
   types/protocol.ts        # 公开消息与兼容边界类型
   types/game.ts            # 游戏快照、动作、资源和结果类型
-  legacy/game.js           # 过渡期交易/发展卡弹窗、动画、操作栏和日志
+  legacy/game.js           # 保留的动画、操作栏/日志/HUD、动作门闩与弹窗薄转发
   legacy/board.js          # 复用的 Canvas 棋盘、缩放和触摸
   style.css                # 保留原样式，后续随组件逐步整理
 index.html                 # Vite 入口及过渡期游戏 DOM

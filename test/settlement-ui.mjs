@@ -257,7 +257,9 @@ try {
   await run("$('#resultRestart').click()");
   assert.deepEqual(await run('window.__sent'), [{ type: 'restart' }, { type: 'restart' }]);
   assert.equal(await run("$('#resultRestart').getAttribute('aria-disabled')"), 'true', 'the retried restart is pending before disconnect');
-  await run("$('#resultViewBoard').focus();window.katanPresentation.disconnected();renderResultContent()");
+  // T7: the settlement render is Vue; reconnect failures just notify the store and Vue re-renders.
+  await run("$('#resultViewBoard').focus();window.katanPresentation.disconnected(); 'ok'");
+  await run("new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(()=>r(true))))");
   assert.equal(await run("$('#resultRestart').getAttribute('aria-disabled')"), 'false', 'disconnect enables retry on the same settlement');
   assert.equal(await run("document.activeElement?.id"), 'resultRestart', 'disconnect restores restart focus');
   assert.equal(await run('window.__sent.length'), 2, 'disconnect leaves retry to the host');
@@ -273,10 +275,12 @@ try {
   await until("!$('#result').hidden");
   assert.equal(await run("!!document.querySelector('#resultRestart')"), false, 'non-hosts do not receive the restart action');
   assert.match(await run("$('.result-wait').textContent"), /等待房主开始下一局/);
-  await run("currentRoom={...currentRoom,isHost:true};renderResultContent()");
+  await run("currentRoom={...currentRoom,isHost:true}; 'ok'");
+  await until("!!document.querySelector('#resultRestart')");
   assert.equal(await run("!!document.querySelector('#resultRestart')"), true);
 
-  await run('resultExpandedPlayer=null;syncResultExpansion()');
+  // T7: row expansion is Vue reactive state; nothing to flush manually (collapsed by default).
+  await run("new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(()=>r(true))))");
   await until("!$('#toasts').childElementCount");
   await viewport(390, 844, true);
   await run("$('.result-stage').scrollTop=0");
@@ -307,7 +311,11 @@ try {
   await run("$('#resultViewBoard').click()");
   await until("$('#result').hidden");
 
-  await run(`S=${JSON.stringify(spectatorState)};resultShownGameId=null;render();`);
+  // T7: the settlement render is Vue; resetting the shown game lets the next sync auto-open it.
+  await run("window.katanSettlement.reset(); 'ok'");
+  assert.equal(await run("$('#result').hidden"), true);
+  await run(`S=${JSON.stringify(spectatorState)};render(); 'ok'`);
+  await run("window.katanSettlement.sync(); 'ok'");
   await until("!$('#result').hidden");
   assert.match((await run("$('#resultPersonal').textContent")).replace(/\\s+/g,' '), /观战席.*观战中.*本局共 8 位玩家/s);
   assert.equal(await run("document.querySelectorAll('#resultRanking .is-me').length"), 0);
@@ -315,7 +323,9 @@ try {
   assert.match(await run("$('#handTray').textContent"), /你正在观战/);
   assert.equal(await run("!!$('#handTray .hand-count, #handTray .hand-dev, #playerCards .you-tag')"), false, 'switching viewer removes all private hand nodes and seat markers');
 
-  await run(`S=${JSON.stringify(liveState)};resultShownGameId=null;render();`);
+  await run("window.katanSettlement.reset(); 'ok'");
+  await run(`S=${JSON.stringify(liveState)};render(); 'ok'`);
+  await run("window.katanSettlement.sync(); 'ok'");
   await until("$('#result').hidden");
   assert.equal(await run("$('#game').inert"), false, 'the settlement layer closes when the next game arrives');
 
