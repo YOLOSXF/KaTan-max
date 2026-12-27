@@ -108,3 +108,10 @@
 - 仅做同口径 4-bundle 体积与文件数核对（见 §5，结论为体积上升；无性能/容量/内存结论）；`npm ci` 的安全元数据显示既有依赖树 1 个 high 提示，未在 T8 处理。
 - 可选的 T7 评审小项（如 `window.onSettlementKeydown` 冗余等）与 T6 附带小项本 T8 未逐项处理，留作后续（不影响已验证路径）。T5 混合资源、T7 无操作包装/同节点检查已按 §4 完成；offer overlay 在普通弹窗背后可见且不抢焦点/按键/动作的最终修复已合入 `e5144b2` 并重跑矩阵（§4）。
 - 回退：线上服务尚未切换，因此线上无需回退。隔离分支若需回退最终修复，`e5144b2` 为最后一个代码提交（`git revert e5144b2` 会恢复普通弹窗打开时隐藏提案层的旧行为，不建议无替代修复时回退）；如回退全部 T8+最终修复，回到 `6ec900d`（即不交付 `40922b1` 及其后提交）。根工作区源码交接与归档已完成，但未执行线上发布；若后续审查要求回退产品迁移，按任务提交逆序 revert 到 T7/T6 等检查点并重新验证受影响的代码路径，不保留两套长期渲染器。如后续获准发布，按计划先复制新 hash 静态资源、最后原子替换 HTML，保留旧 hash 与旧入口备份；后端不变则不重启、不清空房间。本轮不执行这些动作。
+
+## 10. 最终交付记录（主控）
+
+- 根工作区 `/data01/shenxf/KaTan-Max`、分支 `refactor/vue-lightweight` 的第三阶段交付提交：`55d46cce6e8545fadd7527c4ac6e0158e24b9ba6`（在 T0 提交 `4aca9c4` 之后，包含 T1–T8 全部源码、测试、CI 与文档；源码与受测隔离分支 `f8c2db3` 的 183 个文件一致，仅本文件追加了交付记录）。
+- 源码交接记录与回退源备份：`artifacts/verification/phase3/delivery-20261227T123802Z/source-handoff.json` 与同目录 `rollback-source/`。
+- 版本化可运行产物：`artifacts/phase3-delivery/final/`（`client/`、`katanpro-release/`、`katanpro-linux-x64`），完整源码补丁 `phase3-source.patch`，提交清单 `commits.txt`，报告/审查归档 `reports/`。
+- 交付后复核：主工作区 `npm run typecheck` 退出 0；归档 SEA 与最小发布目录分别运行 `node scripts/smoke-deployment.mjs sea|release` 均退出 0；`dist/client` 的现有 49 个文件清单哈希仍为 `c29ef1ec39fa7aed98dedcc12bb23e506cb0bb87edb0960f6752ac82c50abae5`，运行中 PID `3777436` 未重启，未向线上发布或切换服务。
