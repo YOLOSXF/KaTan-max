@@ -127,12 +127,11 @@ try {
   assert.ok(first.remaining > 20000 && first.remaining <= 30500, `setup countdown starts near 30s (${first.remaining}ms)`);
   assert.match(first.aria, /你的摆放，剩余 \d+ 秒/);
 
-  // H02 baseline probe (plan §5.2): sample the idle foreground for ~3.25s right
-  // after the first real setup snapshot, before any snapshot/fixture rewrite.
-  // No manual redraw between samples. Gated so the normal suite stays green at
-  // baseline; the known defect is that #gameDuration does not advance while
-  // #turnTimer counts down. Keep the growth assertion real — T1 removes the gate.
-  if (process.env.PHASE4_PROBE_DURATION === '1') {
+  // H02 (plan §5.2, unconditional since T1): sample the idle foreground for
+  // ~3.25s right after the first real setup snapshot, before any snapshot or
+  // fixture rewrite. No manual redraw between samples: the Vue duration must
+  // advance from the shared clock while #turnTimer counts down.
+  {
     const sample = await run(`(async () => {
       const state = S
       const read = () => ({
@@ -183,19 +182,19 @@ try {
   await run("window.__t7Timers=S.timers; true");
   const scenarios = await (async () => {
     const out = {};
-    await run("S.timers=[{actor:S.viewer,kind:'turn',deadline:displayServerNow()+9000}]; renderHeader(); renderTurnTimer(); 'ok'");
+    await run("S.timers=[{actor:S.viewer,kind:'turn',deadline:window.katanBridge.displayServerNow()+9000}]; window.katanBridge.notifySnapshot(); 'ok'");
     await until("document.querySelector('#turnTimer')?.classList.contains('is-urgent') && /^00:0[89]$/.test(document.querySelector('#turnTimer .timer-value')?.textContent||'')");
     Object.assign(out, { urgent: (await timerState()).urgent, urgentLabel: (await timerState()).label, urgentValue: (await timerState()).value });
-    await run("S.timers=[{actor:S.viewer,kind:'turn',deadline:displayServerNow()-1}]; renderHeader(); renderTurnTimer(); 'ok'");
+    await run("S.timers=[{actor:S.viewer,kind:'turn',deadline:window.katanBridge.displayServerNow()-1}]; window.katanBridge.notifySnapshot(); 'ok'");
     await until("document.querySelector('#turnTimer')?.classList.contains('is-expired') && document.querySelector('#turnTimer .timer-value')?.textContent==='00:00'");
     Object.assign(out, { expired: (await timerState()).expired, expiredValue: (await timerState()).value });
-    await run("S.timers=[{actor:(S.viewer+1)%S.players.length,kind:'turn',deadline:displayServerNow()+30000}]; renderHeader(); renderTurnTimer(); 'ok'");
+    await run("S.timers=[{actor:(S.viewer+1)%S.players.length,kind:'turn',deadline:window.katanBridge.displayServerNow()+30000}]; window.katanBridge.notifySnapshot(); 'ok'");
     await until("document.querySelector('#turnTimer .timer-label')?.textContent && !document.querySelector('#turnTimer .timer-label').textContent.startsWith('你的')");
     out.otherLabel = (await timerState()).label;
-    await run("S.timers=[{actor:S.viewer,kind:'discard',deadline:displayServerNow()+30000}]; renderHeader(); renderTurnTimer(); 'ok'");
+    await run("S.timers=[{actor:S.viewer,kind:'discard',deadline:window.katanBridge.displayServerNow()+30000}]; window.katanBridge.notifySnapshot(); 'ok'");
     await until("document.querySelector('#turnTimer .timer-label')?.textContent==='你的弃牌'");
     out.discardLabel = (await timerState()).label;
-    await run("S.timers=window.__t7Timers; renderHeader(); renderTurnTimer(); 'ok'");
+    await run("S.timers=window.__t7Timers; window.katanBridge.notifySnapshot(); 'ok'");
     // T7: the plaque is Vue-owned and repaints on the shared clock tick: wait for the
     // restored setup label rather than reading the DOM before Vue commits it.
     await until("document.querySelector('#turnTimer .timer-label')?.textContent==='你的摆放'");
@@ -214,10 +213,10 @@ try {
   assert.equal(observed.discardLabel, '你的弃牌');
   assert.equal(observed.restoredLabel, '你的摆放');
 
-  const urgentSaved = await run(`(()=>{const saved=S.timers;S.timers=[{actor:S.viewer,kind:'turn',deadline:displayServerNow()+9000}];renderHeader();renderTurnTimer();return saved;})()`);
+  const urgentSaved = await run(`(()=>{const saved=S.timers;S.timers=[{actor:S.viewer,kind:'turn',deadline:window.katanBridge.displayServerNow()+9000}];window.katanBridge.notifySnapshot();return saved;})()`);
   await until("document.querySelector('#turnTimer')?.classList.contains('is-urgent') && document.querySelector('#turnTimer').getClientRects().length>0");
   await screenshot('action-timer-urgent');
-  await run(`(()=>{S.timers=${JSON.stringify(urgentSaved)};renderHeader();renderTurnTimer();})()`);
+  await run(`(()=>{S.timers=${JSON.stringify(urgentSaved)};window.katanBridge.notifySnapshot();})()`);
   await settled();
 
   // A pending mandatory event blocks accepting (resources may change), but declining
@@ -249,16 +248,13 @@ try {
   assert.equal(restored.label, '你的摆放');
   assert.ok(clockSeconds(restored.value) < clockSeconds(first.value), '重连后显示的是继续倒计时');
 
-  // T7: the Classic render() (renderHeader + renderDuration) now reads only the duration
-  // text; #turnTimer is Vue-owned and repaints from the shared clock. The receive anchor
-  // is checked against the duration text written synchronously by render() and against the
-  // Vue timer value (which must not jump because S.serverNow was mutated).
-  // T8: render() now paints the duration from the shared snapshot-anchored display clock
-  // (displayServerNow()), not from the mutable S.serverNow field. Read the clock's own
-  // anchor (the same formula clock.ts records on a received snapshot), then mutate
-  // S.serverNow in place: both the Vue timer and the classic duration must keep the
-  // receive anchor's value, independent of S.serverNow. The duration is compared as an
-  // exact value derived from the anchor, not against a second sample.
+  // T1: both #turnTimer and #gameDuration are Vue-owned and read the shared
+  // snapshot-anchored display clock (window.katanBridge.displayServerNow()), not the mutable
+  // S.serverNow field. Read the clock's own anchor (the same formula clock.ts
+  // records on a received snapshot), then mutate S.serverNow in place and
+  // republish: both Vue displays must keep the receive anchor's value,
+  // independent of S.serverNow. The duration is compared as an exact value
+  // derived from the anchor, not against a second sample.
   const redraw = await run(`(async()=>{
     const saved = S.serverNow;
     const now = new Date().toISOString();
@@ -270,13 +266,13 @@ try {
     const timerDeadline = S.timers.find(t => t.actor === S.viewer).deadline;
     try {
       S.serverNow += 30000;
-      render();
-      const nextDuration = $('#gameDuration').textContent;
+      window.katanBridge.notifySnapshot();
       await new Promise(requestAnimationFrame);
+      const nextDuration = $('#gameDuration').textContent;
       const remaining = Math.max(0, timerDeadline - atAnchor());
       const sec = Math.ceil(remaining / 1000);
       return { before, after: $('#turnTimer .timer-value').textContent, expectedTimer: two(Math.floor(sec / 60)) + ':' + two(sec % 60), nextDuration, expectedDuration: expectedDuration(atAnchor() - S.startedAt) };
-    } finally { S.serverNow = saved; }
+    } finally { S.serverNow = saved; window.katanBridge.notifySnapshot(); }
   })()`);
   assert.equal(redraw.after, redraw.expectedTimer, 'the Vue timer keeps counting from the receive anchor even when S.serverNow is mutated');
   assert.equal(redraw.nextDuration, redraw.expectedDuration, 'the duration also keeps the receive anchor');
@@ -313,9 +309,9 @@ try {
     window._timerDialogReal={offer:S.offer,lastOffer:S.lastOffer,eventPending:S.eventPending,phase:S.phase,current:S.current,timers:S.timers};
     S.offer={from:1,fromName:S.players[1]?.name||'AI',fromColor:S.players[1]?.color||'#3f7b9b',give:{wood:1,brick:0,sheep:0,wheat:0,ore:0},want:{wood:0,brick:0,sheep:0,wheat:0,ore:1},targets:[S.viewer],rejected:[]};
     S.lastOffer=null;S.eventPending=false;S.phase='play';S.current=1;
-    S.timers=[{actor:S.viewer,kind:'offer',deadline:displayServerNow()+20000}];
+    S.timers=[{actor:S.viewer,kind:'offer',deadline:window.katanBridge.displayServerNow()+20000}];
 
-    window.katanBridge.notifySnapshot();renderTurnTimer();
+    window.katanBridge.notifySnapshot();
   })()`);
   for (const [width, height, mobile, name] of [[1440, 960, false, 'desktop'], [390, 844, true, 'mobile-390'], [320, 568, true, 'mobile-320'], [844, 390, true, 'landscape']]) {
     await viewport(width, height, mobile);
@@ -358,7 +354,7 @@ try {
     const s=window._timerDialogReal;
     S.offer=s.offer;S.lastOffer=s.lastOffer;S.eventPending=s.eventPending;S.phase=s.phase;S.current=s.current;
     S.timers=s.timers;
-    window.katanBridge.notifySnapshot();renderTurnTimer();
+    window.katanBridge.notifySnapshot();
   })()`);
   await viewport(1440, 960);
 
@@ -367,9 +363,9 @@ try {
   await run(`(()=>{
     window._timerTradeReal={offer:S.offer,lastOffer:S.lastOffer,eventPending:S.eventPending,phase:S.phase,current:S.current,rolled:S.rolled,timers:S.timers};
     S.offer=null;S.lastOffer=null;S.eventPending=false;S.phase='play';S.current=S.viewer;S.rolled=true;
-    S.timers=[{actor:S.viewer,kind:'turn',deadline:displayServerNow()+20000}];
+    S.timers=[{actor:S.viewer,kind:'turn',deadline:window.katanBridge.displayServerNow()+20000}];
 
-    window.katanBridge.notifySnapshot();renderTurnTimer();openTrade();
+    window.katanBridge.notifySnapshot();openTrade();
   })()`);
   for (const [width, height, mobile, name] of [[1440, 960, false, 'desktop'], [390, 844, true, 'mobile-390'], [320, 568, true, 'mobile-320'], [844, 390, true, 'landscape']]) {
     await viewport(width, height, mobile);
@@ -382,11 +378,11 @@ try {
         const progress = timer.style.getPropertyValue('--timer-progress');
         try {
           timer.style.setProperty('--timer-progress', '0.1234');
-          renderTurnTimer();
+          window.katanBridge.notifySnapshot();
           return timer.style.getPropertyValue('--timer-progress');
         } finally { timer.style.setProperty('--timer-progress', progress); }
       })()`);
-      assert.equal(untouched, '0.1234', 'the classic renderer leaves the Vue-owned timer untouched');
+      assert.equal(untouched, '0.1234', 'republishing the snapshot leaves the Vue-owned timer style untouched');
     }
     const trade = await run(`(()=>{
       const timer=$('#tradeTimer').getBoundingClientRect(),card=$('#modalCard').getBoundingClientRect(),scroll=document.querySelector('.trade-scroll').getBoundingClientRect();
@@ -427,7 +423,7 @@ try {
     const s=window._timerTradeReal;
     S.offer=s.offer;S.lastOffer=s.lastOffer;S.eventPending=s.eventPending;S.phase=s.phase;S.current=s.current;S.rolled=s.rolled;
     S.timers=s.timers;
-    renderTurnTimer();
+    window.katanBridge.notifySnapshot();
   })()`);
   assert.equal(await run("$('#tradeTimer')"), null, 'closing the composer unmounts its Vue timer');
   await viewport(1440, 960);

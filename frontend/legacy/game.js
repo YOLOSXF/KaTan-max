@@ -8,7 +8,7 @@ const DEV = { knight: ['骑士', '🛡️'], vp: ['胜利点', '⭐'], road: ['�
 const DICEU = ['', '⚀', '⚁', '⚂', '⚃', '⚄', '⚅'];
 const BANK_SIZE = 29;
 const {
-  playerColor, displayTotal, actionTimerDisplay, displayServerNow, gameDurationDisplay, turnActionReason,
+  playerColor, displayTotal, turnActionReason,
 } = window.katanBridge;
 const botCatalogReady = window.katanLobby.catalogReady;
 const EXP = { 2: 2.78, 3: 5.56, 4: 8.33, 5: 11.11, 6: 13.89, 7: 16.67, 8: 13.89, 9: 11.11, 10: 8.33, 11: 5.56, 12: 2.78 };
@@ -101,10 +101,6 @@ function actionReason(action) {
   if (S.legal?.[action]?.length) return '';
   return {road:'没有可连接的空路段；道路不能穿过对手的建筑',settlement:'没有合法交点：需要连接自己的道路，且与其他建筑至少隔一条边',city:'没有可升级的村庄'}[action];
 }
-function connectionStatus(text, offline = false) {
-  $('#connectionStatus').textContent = text;
-  $('#connectionStatus').classList.toggle('offline', offline);
-}
 // Presentation hooks run on either side of the canonical snapshot update.
 function beforeSnapshot(previous, next) {
   const keepProduction = !!(productionFx && previous && previous.id === next.id && previous.viewer === next.viewer
@@ -134,7 +130,6 @@ function resetGamePresentation() {
   window.katanSettlement.reset();
 }
 function presentRoom(r) {
-  $('#endGameBtn').hidden = !(r.started && r.isHost && r.mode === 'ai-only');
   if (!r.started) {
     $('#lobby').hidden = false;
     $('#game').hidden = true;
@@ -155,15 +150,6 @@ function disconnected() {
   actionPending = false;
   window.katanSettlement.restartFailed();
 }
-$('#endGameBtn').onclick = () => {
-  if (confirm('结束当前 AI 对局并返回准备房间？')) send({ type: 'endGame' });
-};
-$('#shareBtn').onclick = () => copyLink();
-function copyLink() {
-  const url = location.origin + '/?room=' + roomCode + (watchRoom ? '&watch=1' : '');
-  if (!navigator.clipboard?.writeText) { prompt('复制链接发给朋友：', url); return; }
-  navigator.clipboard.writeText(url).then(() => toast('邀请链接已复制', true), () => prompt('复制链接发给朋友：', url));
-}
 
 function send(obj) { return window.katanBridge.send(obj); }
 function act(a) {
@@ -178,36 +164,33 @@ function act(a) {
 function showGame() {
   $('#lobby').hidden = true;
   $('#game').hidden = false;
-  $('#hRoom').textContent = roomCode;
 }
 function me() { return S && S.viewer >= 0 ? S.players[S.viewer] : null; }
 
-function renderDuration(now = displayServerNow()) {
-  const duration = gameDurationDisplay(S, now);
-  if (duration === null) return;
-  const el = $('#gameDuration');
-  if (el.textContent !== duration) el.textContent = duration;
+// T1: the header, banner, single #turnTimer, #boardSubtitle and #gameDuration
+// are Vue-owned (GameHeader/TurnBanner/GameDuration) and read the shared clock.
+// The classic page keeps only the sidebar goal line until T2 and the static
+// dice refresh below (reconnect must restore faces without breaking animation).
+function renderGameGoal() {
+  $('#gameGoal').textContent = `${S.players.length} 位玩家 · 目标 ${S.settings.targetVP} 分`;
 }
-// The shared display clock ticks the Vue ActionTimer instances. No classic
-// timer node (dialog, offer or header) is written from here.
-function renderTurnTimer() {
-  // Compatibility alias for the existing timer regression fixtures: the legacy
-  // card timer writer is gone, the Vue ActionTimers read the shared clock themselves.
-  renderHeaderTimer();
+function syncDiceStatic() {
+  const stamp = S.dice?.when ?? null;
+  if (!diceMotion && (stamp !== lastDiceStamp || !$('#diceView').innerHTML)) {
+    renderDiceStatic(S.dice ?? null);
+    lastDiceStamp = stamp;
+  }
 }
-// The header plaque (#turnTimer/#tradeTimer/#offerDialogTimer) is Vue
-// (ActionTimer); only the classic duration label is rendered by the clock tick.
-function renderHeaderTimer() { renderDuration(displayServerNow()); }
-function renderClock() { renderHeaderTimer(); }
 function render() {
-  renderDuration();
+  syncDiceStatic();
+  renderGameGoal();
   renderModals();
   const spectating = !me();
   if ($('#game').classList.contains('spectating') !== spectating) needResizeFit = true;
   $('#game').classList.toggle('spectating', spectating);
   if (S.phase !== 'play' || S.viewer !== S.current || (!S.rolled && !S.roadBuildLeft)) pickMode = null;
   else if (pickMode && !S.legal?.[pickMode === 'road' ? 'road' : pickMode]?.length) pickMode = null;
-  renderHeader(); renderSidebar(); renderActionBar(); window.katanSettlement.sync(); drawBoard(); renderHint(); renderBuildConfirm();
+  renderSidebar(); renderActionBar(); window.katanSettlement.sync(); drawBoard(); renderHint(); renderBuildConfirm();
 }
 
 function activePlayer() { return S.phase === 'setup' ? S.legal?.setupPlayer ?? S.current : S.current; }
@@ -631,23 +614,6 @@ function launchNextProductionTokens(fx) {
   if (!fx.queue.length && fx.active === 0) finishProductionMotion(fx);
 }
 
-function renderHeader() {
-  const stamp = S.dice?.when ?? null;
-  if (!diceMotion && (stamp !== lastDiceStamp || !$('#diceView').innerHTML)) {
-    renderDiceStatic(S.dice ?? null);
-    lastDiceStamp = stamp;
-  }
-  const cur = S.players[activePlayer()];
-  const ph = S.phase === 'setup' ? '摆放' : S.phase === 'over' ? '已结束' : `回合 ${S.turn}`;
-  // The banner is rewritten as a whole; #turnTimer is a Vue ActionTimer sibling
-  // owned by the host, mounted on first use and kept outside this classic HTML.
-  const { turnTimerHost } = window.__katanTurnTimer;
-  $('#turnBanner').innerHTML = `<span class="turn-pill">${ph}</span><span><b style="color:${playerColor(cur.color)}">${esc(cur.name)}${cur.kind === 'bot' ? ` · ${S.players.indexOf(cur) + 1} 号` : ''}</b>${S.phase === 'over' ? '' : ' 的回合'}</span>`;
-  const host = turnTimerHost(document.querySelector('#turnBanner'));
-  $('#turnBanner').appendChild(host);
-  $('#gameGoal').textContent = `${S.players.length} 位玩家 · 目标 ${S.settings.targetVP} 分`;
-  $('#boardSubtitle').textContent = `${S.map.hexes.length} 块地形 · ${S.map.ports.length} 座港口`;
-}
 function renderSidebar() {
   $('#badgeBar').innerHTML = `<div class="achievement">${icon('road')} 最长道路 · +2<b>${esc(S.longest.name || '等待 5 段连路')}${S.longest.len ? ' · ' + S.longest.len + ' 段' : ''}</b></div><div class="achievement">${icon('knight')} 最大骑士团 · +2<b>${esc(S.army.name || '等待 3 张骑士')}</b></div>`;
   $('#bankBar').innerHTML = `<strong>银行储备 <span> / 每种共 ${BANK_SIZE} 张</span></strong>${RES.map(r => `<span title="${CN[r]}剩余 ${S.bank?.[r] ?? BANK_SIZE} 张">${resourceIcon(r)}${S.bank?.[r] ?? BANK_SIZE}</span>`).join('')}`;
@@ -692,8 +658,10 @@ function renderStats() {
   }
   box.innerHTML = rows;
 }
-$('#statsBtn').onclick = () => { $('#diceStats').hidden = !$('#diceStats').hidden; if (!$('#diceStats').hidden && matchMedia('(max-width:900px)').matches && !$('#game').classList.contains('info-open')) $('#mobileInfoBtn').click(); renderStats(); };
-$('#helpBtn').onclick = () => window.katanDialogs.open('help');
+// Transitional stats toggle (T1): GameHeader's single button event forwards
+// here until T2 moves the switch into shared state. No classic listener remains.
+// The click-time queries below run only on user activation, never at load.
+window.toggleStats = () => { $('#diceStats').hidden = !$('#diceStats').hidden; if (!$('#diceStats').hidden && matchMedia('(max-width:900px)').matches && !$('#game').classList.contains('info-open')) $('#mobileInfoBtn').click(); renderStats(); };
 
 function renderActionBar() {
   hideBuildPreview();
@@ -911,6 +879,6 @@ function renderModals() {
 
 window.katanPresentation = {
   beforeSnapshot, afterSnapshot, resetGame: resetGamePresentation, showRoom: presentRoom,
-  renderBotProgress, connectionStatus, disconnected, error: presentError, toast, copyLink,
+  renderBotProgress, disconnected, error: presentError, toast,
   focusOperationEntry,
 };

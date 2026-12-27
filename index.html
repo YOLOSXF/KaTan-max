@@ -10,15 +10,10 @@
 <body>
 <div id="lobby" class="screen"></div>
 <div id="game" class="screen" hidden>
-  <header class="game-header">
-    <div class="brand game-brand"><span class="brand-mark">⬡</span><span>KatanPro<small>OPEN SOURCE</small></span><b id="hRoom"></b></div>
-    <div id="turnBanner" class="turn"></div>
-    <button id="endGameBtn" class="btn tiny" type="button" hidden>结束对局</button>
-    <div class="hright"><span id="connectionStatus" class="connection-status" title="连接状态">已连接</span><button id="statsBtn" class="btn tiny" aria-label="骰子统计">统计</button><button id="helpBtn" class="btn tiny" aria-label="玩法说明">玩法</button><button id="shareBtn" class="btn tiny">邀请 ↗</button><a class="text-btn lobby-link" href="/" title="返回大厅">大厅</a></div>
-  </header>
+  <header id="gameHeader" class="game-header"></header>
   <main>
     <section id="boardwrap" aria-label="游戏棋盘">
-      <div class="board-caption"><span class="eyebrow">THE ISLAND</span><span id="boardSubtitle">每一次选择，都让岛屿不同。</span><time id="gameDuration" aria-label="游戏时长">00:00:00</time></div>
+      <div id="boardCaptionHost"></div>
       <canvas id="board" aria-label="点击高亮交点或道路建造；可缩放和拖动"></canvas>
       <div id="hint" role="status"></div>
       <div id="boardTools" aria-label="棋盘缩放"><button id="zoomOut" type="button" title="缩小棋盘" aria-label="缩小棋盘">−</button><button id="zoomFit" type="button" title="显示全岛">全岛</button><button id="zoomIn" type="button" title="放大棋盘" aria-label="放大棋盘">＋</button></div>
