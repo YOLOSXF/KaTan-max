@@ -282,3 +282,122 @@ test('hud: dice view follows the latest snapshot while stats stay closed', () =>
   hud.setSnapshot(null)
   assert.equal(rows.value.total, 0)
 })
+
+// Phase 4 T3: game log keys and bot progress labels. Pure helpers over the
+// canonical snapshot log window; no DOM, no mutation of snapshot arrays.
+
+function logEntry(text, overrides = {}) {
+  return { t: 1000, seat: null, color: null, name: '系统', text, kind: 'event', ...overrides }
+}
+
+test('hud: bot tool/phase label maps are the public whitelist only', () => {
+  assert.deepEqual(hud.BOT_TOOL_LABELS, {
+    inspectBuilds: '建造位置', inspectResources: '资源缺口', evaluateTrade: '交易收益',
+    inspectRobber: '强盗落点', inspectHistory: '近期局势',
+  })
+  assert.deepEqual(hud.BOT_PHASE_LABELS, {
+    thinking: '分析当前局面', continue: '继续决策', tool: '读取只读工具结果',
+    repair: '校正不合法的建议', review: '复核关键动作', formatFallback: '切换兼容输出格式',
+  })
+  assert.equal(Object.isFrozen(hud.BOT_TOOL_LABELS), true)
+  assert.equal(Object.isFrozen(hud.BOT_PHASE_LABELS), true)
+})
+
+test('hud: thought tool chips keep whitelist order and cap at two for the log', () => {
+  const entry = logEntry('摘要', {
+    kind: 'bot-thought',
+    detail: { tools: ['inspectHistory', 'privatePeek', 'inspectBuilds', 'evaluateTrade'] },
+  })
+  assert.deepEqual(hud.thoughtToolLabels(entry), ['近期局势', '建造位置'])
+  // Non-thought kinds never show tool chips even with a detail payload.
+  assert.deepEqual(hud.thoughtToolLabels(logEntry('普通', { detail: { tools: ['inspectBuilds'] } })), [])
+  assert.deepEqual(hud.thoughtToolLabels(logEntry('接管', { kind: 'bot-fallback', detail: { tools: ['inspectBuilds'] } })), [])
+  assert.deepEqual(hud.thoughtToolLabels(logEntry('无 detail', { kind: 'bot-thought' })), [])
+  assert.deepEqual(hud.thoughtToolLabels(logEntry('空数组', { kind: 'bot-thought', detail: { tools: [] } })), [])
+  // Unknown tools alone produce no chips.
+  assert.deepEqual(hud.thoughtToolLabels(logEntry('未知', { kind: 'bot-thought', detail: { tools: ['secretTool'] } })), [])
+})
+
+test('hud: keyed log reuses keys for overlapping records between adjacent snapshots', () => {
+  const tracker = hud.createLogKeyTracker()
+  const first = [logEntry('甲'), logEntry('乙'), logEntry('丙')]
+  const rowsA = tracker.assign('g1', first)
+  assert.deepEqual(rowsA.map(r => r.entry.text), ['丙', '乙', '甲'], 'newest first without reversing the input')
+  assert.deepEqual(first.map(e => e.text), ['甲', '乙', '丙'], 'snapshot array untouched')
+  const second = [logEntry('乙'), logEntry('丙'), logEntry('丁')]
+  const rowsB = tracker.assign('g1', second)
+  assert.deepEqual(rowsB.map(r => r.entry.text), ['丁', '丙', '乙'])
+  const keyOf = (rows, text) => rows.find(r => r.entry.text === text).key
+  assert.equal(keyOf(rowsB, '丙'), keyOf(rowsA, '丙'), 'overlap keeps its key')
+  assert.equal(keyOf(rowsB, '乙'), keyOf(rowsA, '乙'))
+  assert.notEqual(keyOf(rowsB, '丁'), keyOf(rowsA, '甲'), 'new record gets a fresh game-unique key')
+  assert.equal(new Set(rowsB.map(r => r.key)).size, 3)
+  // Re-assigning the identical snapshot is stable (no key churn on re-render).
+  const rowsB2 = tracker.assign('g1', second)
+  assert.deepEqual(rowsB2.map(r => r.key), rowsB.map(r => r.key))
+})
+
+test('hud: identical-millisecond duplicates get distinct keys and stay in append order', () => {
+  const tracker = hud.createLogKeyTracker()
+  const dup = logEntry('同一毫秒', { t: 4242 })
+  const rows = tracker.assign('g1', [dup, { ...dup }, { ...dup }])
+  assert.equal(rows.length, 3, 'all duplicate rows are kept')
+  assert.equal(new Set(rows.map(r => r.key)).size, 3, 'timestamp alone is never the key')
+  // Newest first: the last appended duplicate renders first.
+  const next = tracker.assign('g1', [dup, { ...dup }, { ...dup }, logEntry('更晚', { t: 4242 })])
+  assert.equal(next[0].entry.text, '更晚')
+  assert.equal(new Set(next.map(r => r.key)).size, 4)
+  // The three earlier duplicates keep their keys across the slide.
+  for (let i = 0; i < 3; i++) assert.equal(next[i + 1].key, rows[i].key)
+})
+
+test('hud: 80-entry sliding window drops trimmed keys and keeps overlap stable', () => {
+  const tracker = hud.createLogKeyTracker()
+  const window80 = Array.from({ length: 80 }, (_, i) => logEntry('记录 ' + i, { t: 1000 + i }))
+  const rowsA = tracker.assign('g1', window80)
+  assert.equal(rowsA.length, 80)
+  assert.equal(rowsA[0].entry.text, '记录 79')
+  assert.equal(rowsA[79].entry.text, '记录 0')
+  // Slide by five: oldest five leave the server window, five new arrive.
+  const slid = [...window80.slice(5), ...Array.from({ length: 5 }, (_, i) => logEntry('记录 ' + (80 + i), { t: 1080 + i }))]
+  const rowsB = tracker.assign('g1', slid)
+  assert.equal(rowsB.length, 80)
+  assert.equal(rowsB[0].entry.text, '记录 84')
+  assert.equal(rowsB[79].entry.text, '记录 5')
+  const keysA = new Map(rowsA.map(r => [r.entry.text, r.key]))
+  for (const row of rowsB) {
+    if (keysA.has(row.entry.text)) assert.equal(row.key, keysA.get(row.entry.text), 'retained record keeps its key')
+  }
+  assert.equal(new Set(rowsB.map(r => r.key)).size, 80)
+  // A trimmed record reappearing later is a NEW record with a new key.
+  const back = [...slid.slice(1), logEntry('记录 0', { t: 2000 })]
+  const rowsC = tracker.assign('g1', back)
+  assert.notEqual(rowsC[0].key, keysA.get('记录 0'))
+})
+
+test('hud: log keys reset on a new game or state reset and never collide across games', () => {
+  const tracker = hud.createLogKeyTracker()
+  const rowsA = tracker.assign('g1', [logEntry('旧局')])
+  const rowsB = tracker.assign('g2', [logEntry('新局')])
+  assert.notEqual(rowsB[0].key, rowsA[0].key)
+  // Same text/timestamp in the new game must not reuse the old game's key.
+  const same = logEntry('同文', { t: 777 })
+  const k1 = tracker.assign('g3', [same])[0].key
+  const k2 = tracker.assign('g4', [{ ...same }])[0].key
+  assert.notEqual(k1, k2)
+  // Null snapshot clears everything; the next game starts fresh.
+  tracker.reset()
+  const rowsC = tracker.assign('g4', [{ ...same }])
+  assert.notEqual(rowsC[0].key, k2)
+  assert.deepEqual(tracker.assign('g4', []), [])
+})
+
+test('hud: empty and missing logs assign nothing and keep prior keys usable', () => {
+  const tracker = hud.createLogKeyTracker()
+  assert.deepEqual(tracker.assign('g1', []), [])
+  assert.deepEqual(tracker.assign('g1', undefined), [])
+  const rows = tracker.assign('g1', [logEntry('一条')])
+  assert.deepEqual(tracker.assign('g1', []), [])
+  const again = tracker.assign('g1', [logEntry('一条')])
+  assert.equal(again[0].key, rows[0].key, 'a temporarily empty window does not discard keys')
+})

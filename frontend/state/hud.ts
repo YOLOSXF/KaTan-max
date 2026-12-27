@@ -2,7 +2,7 @@ import { computed, ref } from 'vue'
 import { gameDurationDisplay } from './clock'
 import { connection, playerColor, snapshot } from './game'
 import { resourceNames, resources } from './resources'
-import type { GameSnapshot, Resource } from '../types/game'
+import type { GameLogEntry, GameSnapshot, Resource } from '../types/game'
 import type { ConnectionStatus, PublicRoom } from '../types/protocol'
 
 // Shared HUD helpers for the Vue header/banner/duration components. Pure
@@ -161,3 +161,83 @@ export function toggleStatsPanel(isNarrow: () => boolean) {
 }
 
 export function toggleInfoPanel() { infoOpen.value = !infoOpen.value }
+
+// --- T3: game log keys and bot progress labels ---
+
+/** Public bot tool whitelist; anything outside it is never displayed. */
+export const BOT_TOOL_LABELS: Readonly<Record<string, string>> = Object.freeze({
+  inspectBuilds: '建造位置', inspectResources: '资源缺口', evaluateTrade: '交易收益',
+  inspectRobber: '强盗落点', inspectHistory: '近期局势',
+})
+
+/** Public phase labels for the live status line (done is handled by clearing). */
+export const BOT_PHASE_LABELS: Readonly<Record<string, string>> = Object.freeze({
+  thinking: '分析当前局面', continue: '继续决策', tool: '读取只读工具结果',
+  repair: '校正不合法的建议', review: '复核关键动作', formatFallback: '切换兼容输出格式',
+})
+
+/** Log summary chips: bot-thought only, whitelist only, capped at two. */
+export function thoughtToolLabels(entry: GameLogEntry): string[] {
+  if (entry.kind !== 'bot-thought' || !Array.isArray(entry.detail?.tools)) return []
+  return entry.detail.tools
+    .filter(tool => Object.hasOwn(BOT_TOOL_LABELS, tool))
+    .slice(0, 2)
+    .map(tool => BOT_TOOL_LABELS[tool]!)
+}
+
+export interface KeyedLogRow { key: string; entry: GameLogEntry }
+
+export interface LogKeyTracker {
+  /** Newest-first rows with stable keys; never mutates or reverses the input. */
+  assign(gameId: string, log: readonly GameLogEntry[] | null | undefined): KeyedLogRow[]
+  /** Drop all key state (state reset / leaving the game). */
+  reset(): void
+}
+
+/**
+ * Pure keyed-log assignment for the 80-entry server window. Records are matched
+ * between adjacent snapshots by content signature plus occurrence index, so
+ * identical-millisecond duplicates keep distinct keys and overlapping records
+ * reuse theirs. Keys are game-unique (`gameId:serial`); a new game id or an
+ * explicit reset starts a fresh series. Trimmed records lose their keys, and a
+ * record that reappears after trimming is treated as new.
+ */
+export function createLogKeyTracker(): LogKeyTracker {
+  let gameId: string | null = null
+  let generation = 0
+  let serial = 0
+  // signature -> queue of keys in append order (oldest first)
+  let keys = new Map<string, string[]>()
+  const signature = (entry: GameLogEntry) => JSON.stringify([
+    entry.t, entry.seat, entry.color, entry.name, entry.text, entry.kind, entry.detail?.tools ?? null,
+  ])
+  const freshGame = (id: string | null) => { gameId = id; generation++; serial = 0; keys = new Map() }
+  return {
+    assign(nextGameId, log) {
+      if (nextGameId !== gameId) freshGame(nextGameId)
+      const entries = log ?? []
+      // A temporarily empty window keeps the key state: the same records may
+      // come back with the next snapshot of the same game.
+      if (!entries.length) return []
+      const used = new Map<string, number>()
+      const nextKeys = new Map<string, string[]>()
+      const rows: KeyedLogRow[] = []
+      for (const entry of entries) {
+        const sig = signature(entry)
+        const occurrence = used.get(sig) ?? 0
+        used.set(sig, occurrence + 1)
+        const previous = keys.get(sig)
+        const key = previous && occurrence < previous.length
+          ? previous[occurrence]!
+          : `${nextGameId}:${generation}:${serial++}`
+        const bucket = nextKeys.get(sig)
+        if (bucket) bucket.push(key)
+        else nextKeys.set(sig, [key])
+        rows.push({ key, entry })
+      }
+      keys = nextKeys
+      return rows.reverse()
+    },
+    reset() { freshGame(null) },
+  }
+}

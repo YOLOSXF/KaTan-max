@@ -1509,6 +1509,12 @@ input[type=checkbox] {
 }
 
 #log {
+  /* Layout regression fix for the Vue keyed rows: the scroll box is the
+     offsetParent of its .logline children (row.offsetTop is content-relative)
+     and browser scroll anchoring is disabled — GameLog restores the reading
+     position itself after each commit. */
+  position:relative;
+  overflow-anchor:none;
   overflow-y:auto;
   flex:1;
   min-height:0;

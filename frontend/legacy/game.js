@@ -40,10 +40,6 @@ const PRODUCTION_HOLD_MS = 460, PRODUCTION_FLIGHT_MS = 720, PRODUCTION_MAX_CONCU
 let diceMotion = null, productionFx = null, productionRail = null, productionRailHideTimer = 0;
 const prefersReducedMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 let pickMode = null, hoverTarget = null;
-const BOT_TOOL_LABELS = Object.freeze({ inspectBuilds:'建造位置', inspectResources:'资源缺口',
-  evaluateTrade:'交易收益', inspectRobber:'强盗落点', inspectHistory:'近期局势' });
-const BOT_PHASE_LABELS = Object.freeze({ thinking:'分析当前局面', continue:'继续决策', tool:'读取只读工具结果',
-  repair:'校正不合法的建议', review:'复核关键动作', formatFallback:'切换兼容输出格式' });
 function esc(value) {
   return String(value ?? '').replace(/[&<>'"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', "'": '&#39;', '"': '&quot;' }[c]));
 }
@@ -139,7 +135,6 @@ function presentError(message) {
 }
 function disconnected() {
   window.katanDialogs.suspendForced();
-  if (S) renderBotProgress();
   stopDiceMotion(true);
   cancelResourceMotion();
   actionPending = false;
@@ -162,10 +157,11 @@ function showGame() {
 }
 function me() { return S && S.viewer >= 0 ? S.players[S.viewer] : null; }
 
-// T1/T2: the header, banner, single #turnTimer, #boardSubtitle, #gameDuration,
-// sidebar heading, badges, bank and dice statistics are Vue-owned and read the
-// shared state. The classic page keeps only the static dice refresh below
-// (reconnect must restore faces without breaking animation).
+// T1/T2/T3: the header, banner, single #turnTimer, #boardSubtitle, #gameDuration,
+// sidebar heading, badges, bank, dice statistics, game log, deck counter and bot
+// progress are Vue-owned and read the shared state. The classic page keeps only
+// the static dice refresh below (reconnect must restore faces without breaking
+// animation).
 function syncDiceStatic() {
   const stamp = S.dice?.when ?? null;
   if (!diceMotion && (stamp !== lastDiceStamp || !$('#diceView').innerHTML)) {
@@ -181,7 +177,7 @@ function render() {
   $('#game').classList.toggle('spectating', spectating);
   if (S.phase !== 'play' || S.viewer !== S.current || (!S.rolled && !S.roadBuildLeft)) pickMode = null;
   else if (pickMode && !S.legal?.[pickMode === 'road' ? 'road' : pickMode]?.length) pickMode = null;
-  renderSidebar(); renderActionBar(); window.katanSettlement.sync(); drawBoard(); renderHint(); renderBuildConfirm();
+  renderActionBar(); window.katanSettlement.sync(); drawBoard(); renderHint(); renderBuildConfirm();
 }
 
 function activePlayer() { return S.phase === 'setup' ? S.legal?.setupPlayer ?? S.current : S.current; }
@@ -605,30 +601,6 @@ function launchNextProductionTokens(fx) {
   if (!fx.queue.length && fx.active === 0) finishProductionMotion(fx);
 }
 
-// T2: heading/badges/bank/stats are Vue-owned (GameSidebar + children). Until
-// T3 this transitional writer keeps only the log, deck counter and bot status.
-function renderSidebar() {
-  $('#deckLeft').textContent = `发展卡余 ${S.deckLeft}`;
-  renderBotProgress();
-  const log = $('#log'), nearTop = log.scrollTop < 45;
-  const oldHeight = log.scrollHeight, oldTop = log.scrollTop;
-  log.innerHTML = S.log.slice().reverse().map(l => {
-    const thought = l.kind === 'bot-thought';
-    const fallback = l.kind === 'bot-fallback';
-    const tools = thought && Array.isArray(l.detail?.tools)
-      ? l.detail.tools.filter(tool => Object.hasOwn(BOT_TOOL_LABELS, tool)).slice(0, 2) : [];
-    return `<div class="logline ${thought ? 'bot-thought' : ''} ${fallback ? 'bot-fallback' : ''}">${thought ? '<span class="thought-tag">AI 决策摘要</span>' : fallback ? '<span class="thought-tag fallback-tag">规则接手</span>' : ''}<b style="color:${playerColor(l.color || '#7e8f69')}">${esc(l.name)}${l.seat ? ` · ${l.seat} 号` : ''}</b> ${esc(l.text)}${tools.length ? `<div class="thought-tools">${tools.map(tool => `<span>查验 ${BOT_TOOL_LABELS[tool]}</span>`).join('')}</div>` : ''}</div>`;
-  }).join('');
-  log.scrollTop = nearTop ? 0 : oldTop + log.scrollHeight - oldHeight;
-}
-function renderBotProgress() {
-  const box = $('#botProgress');
-  if (!S || !botProgress || !S.players[botProgress.actor]) { box.hidden = true; box.innerHTML = ''; return; }
-  const player = S.players[botProgress.actor];
-  const phase = BOT_PHASE_LABELS[botProgress.phase] || BOT_PHASE_LABELS.thinking;
-  box.hidden = false;
-  box.innerHTML = `<div class="bot-progress-head"><span class="bot-progress-dot"></span><b style="color:${playerColor(player.color)}">${esc(player.name)} · ${botProgress.actor + 1} 号</b><span>${phase}…</span></div>${botProgress.tools.length ? `<div class="thought-tools">${botProgress.tools.map(tool => `<span>已查 ${BOT_TOOL_LABELS[tool]}</span>`).join('')}</div>` : '<small>正在整理公开局势和自己的短期目标</small>'}`;
-}
 function renderActionBar() {
   hideBuildPreview();
   const bar = $('#actionbar'), m = me();
@@ -845,6 +817,6 @@ function renderModals() {
 
 window.katanPresentation = {
   beforeSnapshot, afterSnapshot, resetGame: resetGamePresentation, showRoom: presentRoom,
-  renderBotProgress, disconnected, error: presentError, toast,
+  disconnected, error: presentError, toast,
   focusOperationEntry,
 };

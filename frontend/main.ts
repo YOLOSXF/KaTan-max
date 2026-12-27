@@ -10,6 +10,7 @@ import DialogHost from './components/game/dialogs/DialogHost.vue'
 import GameHeader from './components/game/GameHeader.vue'
 import GameDuration from './components/game/GameDuration.vue'
 import GameSidebar from './components/game/GameSidebar.vue'
+import GameLog from './components/game/GameLog.vue'
 import MobileInfoButton from './components/game/MobileInfoButton.vue'
 import { bindDockHover } from './components/game/dockHover'
 import { installSettlementBridge } from './state/settlement'
@@ -85,6 +86,10 @@ async function start() {
   // PlayerPanel's independent root. GameSidebar is also the single adapter
   // for #diceStats.hidden and #game.info-open.
   mountPanel(GameSidebar, 'sidebarHeadingHost')
+  // GameLog owns the .logbox contents: log title + #deckLeft, the #botProgress
+  // status box (BotProgress child) and the keyed #log scroll container. The
+  // host keeps its class; #side/#playerCards are never mount targets here.
+  mountPanel(GameLog, 'logBox')
   mountPanel(MobileInfoButton, 'mobileInfoBtnHost')
   mountPanel(PlayerPanel, 'playerCards')
   mountPanel(HandTray, 'handTray')

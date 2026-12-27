@@ -18,7 +18,7 @@ const chromeStartupTimeout=Math.max(5000,Number(process.env.UI_CHROME_STARTUP_TI
 const server=spawn(process.execPath,['server.js'],{env:{...process.env,PORT:String(port),CATAN_AI_BASE_URL:'',CATAN_AI_MODEL:'',CATAN_AI_KEY:''},stdio:'ignore'});
 const chrome=spawn(chromeBin,['--headless=new','--no-sandbox','--disable-gpu','--no-first-run','--no-default-browser-check','--remote-debugging-port=0',`--user-data-dir=${profile}`,'about:blank'],{stdio:['ignore','ignore','pipe']});
 const pause=ms=>new Promise(r=>setTimeout(r,ms));
-let socket;const errors=[];let seq=0;const callbacks=new Map();
+let socket;const errors=[];const consoleProblems=[];let seq=0;const callbacks=new Map();
 try{
   const endpoint=await new Promise((resolve,reject)=>{
     const timer=setTimeout(()=>reject(new Error(`Chrome startup timed out after ${chromeStartupTimeout}ms`)),chromeStartupTimeout);
@@ -29,7 +29,7 @@ try{
   const debuggerOrigin=endpoint.replace('ws:','http:').split('/devtools/')[0];
   const target=await fetch(debuggerOrigin+'/json/new?'+origin,{method:'PUT'}).then(r=>r.json());
   socket=new WebSocket(target.webSocketDebuggerUrl);await once(socket,'open');
-  socket.on('message',bytes=>{const m=JSON.parse(bytes);if(m.id){const c=callbacks.get(m.id);if(c){callbacks.delete(m.id);m.error?c.reject(new Error(JSON.stringify(m.error))):c.resolve(m.result);}}else if(m.method==='Runtime.exceptionThrown')errors.push(m.params.exceptionDetails.exception?.description||m.params.exceptionDetails.text);});
+  socket.on('message',bytes=>{const m=JSON.parse(bytes);if(m.id){const c=callbacks.get(m.id);if(c){callbacks.delete(m.id);m.error?c.reject(new Error(JSON.stringify(m.error))):c.resolve(m.result);}}else if(m.method==='Runtime.exceptionThrown')errors.push(m.params.exceptionDetails.exception?.description||m.params.exceptionDetails.text);else if(m.method==='Runtime.consoleAPICalled'&&['error','warning'].includes(m.params.type))consoleProblems.push(m.params.args.map(a=>a.value??a.description??'').join(' '));});
   const call=(method,params={})=>new Promise((resolve,reject)=>{const id=++seq;callbacks.set(id,{resolve,reject});socket.send(JSON.stringify({id,method,params}));});
   const run=async expression=>{const r=await call('Runtime.evaluate',{expression,returnByValue:true,awaitPromise:true});if(r.exceptionDetails)throw new Error(r.exceptionDetails.exception?.description||r.exceptionDetails.text);return r.result?.value;};
   const until=async(expression,ms=10000)=>{for(let i=0;i<ms/60;i++){try{const v=await run(expression);if(v)return v;}catch{}await pause(60);}throw new Error('Timed out: '+expression);};
@@ -758,8 +758,163 @@ try{
   assert.equal(await run("$('#game').classList.contains('spectating')===false && $('#game').hidden===false && $('#game').inert===false"),true,'drawer toggles never touch spectating/hidden/inert');
   await tapElement('#mobileInfoBtn');
   await until("!$('#game').classList.contains('info-open')");
-  await run(`S=${JSON.stringify(crowdedState)};render()`);
+  // ---- T3: H06 keyed log window/anchor, H07 live bot progress lifecycle ----
   await viewport(1440,960);
+  const logFixture=structuredClone(crowdedState);
+  logFixture.id='ui-smoke-t3-log';
+  logFixture.deckLeft=17;
+  const mkLog=(i,extra={})=>({t:1767225600000+i,seat:null,color:null,name:'系统',text:'窗口记录 '+i,kind:'event',...extra});
+  logFixture.log=Array.from({length:80},(_,i)=>mkLog(i));
+  // Same-millisecond duplicates plus markup-looking text that must stay literal.
+  logFixture.log.push(mkLog(80,{t:1767225600080,text:'同毫秒 A'}),mkLog(81,{t:1767225600080,text:'同毫秒 A'}),mkLog(82,{t:1767225600080,text:'同毫秒 A'}));
+  logFixture.log.push(mkLog(83,{text:'特殊 <img src=x onerror="window.__t3Injected=1"> & "引号" \\ 反斜杠 ▶⇄→'}));
+  logFixture.log.push(mkLog(84,{seat:2,color:logFixture.players[1].color,name:logFixture.players[1].name,kind:'bot-thought',text:'摘要：先修路还是升级城市',detail:{tools:['inspectBuilds','privatePeek','evaluateTrade','inspectHistory']}}));
+  logFixture.log.push(mkLog(85,{seat:2,color:logFixture.players[1].color,name:logFixture.players[1].name,kind:'bot-fallback',text:'模型动作未执行，已切换规则建议'}));
+  // The server serializes only the latest 80 records; keep the fixture at that window.
+  logFixture.log=logFixture.log.slice(-80);
+  const sendState=async state=>{await run(`ws.onmessage({data:JSON.stringify({type:'state',state:${JSON.stringify(state)}})})`);await pause(80);};
+  await sendState(logFixture);
+  await until("document.querySelectorAll('#log .logline').length===80");
+  assert.equal(await run("$('#deckLeft').textContent"),'发展卡余 17','deck counter follows the snapshot');
+  assert.equal(await run("$('#log').firstElementChild.textContent.includes('模型动作未执行')"),true,'newest entry renders first');
+  assert.equal(await run("$('#log').children[1].classList.contains('bot-thought') && $('#log').children[1].querySelector('.thought-tag').textContent==='AI 决策摘要'"),true,'thought row keeps its tag and class');
+  assert.deepEqual(await run("[...$('#log').children[1].querySelectorAll('.thought-tools span')].map(s=>s.textContent)"),['查验 建造位置','查验 交易收益'],'thought chips are whitelisted and capped at two');
+  assert.equal(await run("$('#log').children[0].classList.contains('bot-fallback') && $('#log').children[0].querySelector('.fallback-tag').textContent==='规则接手'"),true,'fallback row keeps its tag and class');
+  const specialRow=await run("(()=>{const rows=[...$('#log').children];const r=rows.find(n=>n.textContent.includes('特殊'));return {text:r.textContent,imgs:r.querySelectorAll('img').length,injected:!!window.__t3Injected}})()");
+  assert.equal(specialRow.imgs,0,'markup-looking log text creates no element');
+  assert.equal(specialRow.injected,false,'no injected handler ran');
+  assert.ok(specialRow.text.includes('<img src=x onerror="window.__t3Injected=1">')&&specialRow.text.includes('& "引号" \\ 反斜杠 ▶⇄→'),'special characters render literally');
+  assert.equal(await run("[...$('#log').children].filter(n=>n.textContent.includes('同毫秒 A')).length"),3,'all same-millisecond duplicates are present');
+  assert.equal(await run("$('#log').getAttribute('role')==='log' && $('#log').getAttribute('aria-label')==='游戏日志' && $('#botProgress').getAttribute('role')==='status' && $('#botProgress').getAttribute('aria-live')==='polite'"),true,'log/status accessibility attributes preserved');
+  assert.equal(await run("$('#log').scrollHeight>$('#log').clientHeight"),true,'#log stays genuinely scrollable');
+  // Vue owns the region: classic render() must not rebuild log/deck/progress nodes.
+  await run("window.__t3Row=$('#log').firstElementChild;window.__t3Deck=$('#deckLeft');window.__t3Progress=$('#botProgress');render()");
+  assert.equal(await run("$('#log').firstElementChild===window.__t3Row && $('#deckLeft')===window.__t3Deck && $('#botProgress')===window.__t3Progress"),true,'classic render() no longer rewrites log/deck/progress nodes (Vue-owned)');
+  // Near-top insert keeps the reader at the top.
+  await run("$('#log').scrollTop=0");
+  const slide1=structuredClone(logFixture);
+  slide1.log=[...slide1.log.slice(1),mkLog(86,{text:'新消息一'})].slice(-80);
+  await sendState(slide1);
+  await until("$('#log').firstElementChild.textContent.includes('新消息一')");
+  assert.equal(await run("document.querySelectorAll('#log .logline').length"),80,'window stays at 80 after sliding');
+  assert.equal(await run("$('#log').scrollTop"),0,'near-top reader stays at the top on insert');
+  assert.equal(await run("[...$('#log').children].some(n=>n.textContent.includes('窗口记录 0'))"),false,'trimmed record left the window');
+  // Browsing history: anchor key + offset survive an insert above.
+  await run("$('#log').scrollTop=400");
+  const anchorBefore=await run("(()=>{const box=$('#log'),boxTop=box.getBoundingClientRect().top;const row=[...box.children].find(n=>n.getBoundingClientRect().bottom>boxTop+1);return {text:row.textContent,viewportOffset:row.getBoundingClientRect().top-boxTop,top:box.scrollTop}})()");
+  const slide2=structuredClone(slide1);
+  slide2.log=[...slide2.log.slice(1),mkLog(87,{text:'新消息二'})].slice(-80);
+  await sendState(slide2);
+  await until("$('#log').firstElementChild.textContent.includes('新消息二')");
+  const anchorAfter=await run("(()=>{const box=$('#log'),boxTop=box.getBoundingClientRect().top;const rows=[...box.children];const row=rows.find(n=>n.textContent==="+JSON.stringify(anchorBefore.text)+");return row?{viewportOffset:row.getBoundingClientRect().top-boxTop,top:box.scrollTop}:null})()");
+  assert.ok(anchorAfter,'the anchored record is still in the window');
+  assert.ok(Math.abs(anchorAfter.viewportOffset-anchorBefore.viewportOffset)<=2,'browsing history restores the same anchor offset');
+  assert.ok(anchorAfter.top>45,'reading position did not jump to the top');
+  // Anchor trimmed by a big slide: fall back to a retained record / valid boundary, never NaN.
+  const slideBig=structuredClone(slide2);
+  slideBig.log=[...Array.from({length:40},(_,i)=>mkLog(200+i,{text:'大批记录 '+i}))];
+  await sendState(slideBig);
+  await until("$('#log').firstElementChild.textContent.includes('大批记录 39')");
+  const fallbackTop=await run("({top:$('#log').scrollTop,max:$('#log').scrollHeight-$('#log').clientHeight,count:document.querySelectorAll('#log .logline').length})");
+  assert.equal(fallbackTop.count,40);
+  assert.ok(Number.isFinite(fallbackTop.top)&&fallbackTop.top>=0&&fallbackTop.top<=fallbackTop.max+1,'trimmed anchor falls back to a valid boundary');
+  // H07: live progress belongs to the current game/seat; late old-run done keeps it.
+  await sendState(slide2);
+  await until("document.querySelectorAll('#log .logline').length===80");
+  const progressMsg=(actor,runId,phase,tool)=>`ws.onmessage({data:JSON.stringify({type:'bot-progress',gameId:S.id,actor:${actor},runId:${runId},phase:'${phase}'${tool?`,tool:'${tool}'`:''}})});true`;
+  await run(progressMsg(1,301,'thinking'));
+  await until("!$('#botProgress').hidden && $('#botProgress').textContent.includes('分析当前局面')");
+  assert.equal(await run("$('.bot-progress-head b').textContent"),`${slide2.players[1].name} · 2 号`,'progress names the acting seat');
+  assert.equal(await run("$('#botProgress small').textContent"),'正在整理公开局势和自己的短期目标','no-tool hint matches the classic text');
+  await run(progressMsg(1,301,'tool','inspectBuilds')+';'+progressMsg(1,301,'tool','secretTool'));
+  await until("$('#botProgress').textContent.includes('已查 建造位置')");
+  assert.deepEqual(await run("[...document.querySelectorAll('#botProgress .thought-tools span')].map(s=>s.textContent)"),['已查 建造位置'],'progress tools are whitelist-only');
+  // Progress updates never rebuild the log or move the reading position.
+  await run("$('#log').scrollTop=300;window.__t3Row2=$('#log').firstElementChild;window.__t3Count=document.querySelectorAll('#log .logline').length");
+  const topBeforeProgress=await run("$('#log').scrollTop");
+  await run(progressMsg(1,301,'continue'));
+  await until("$('#botProgress').textContent.includes('继续决策')");
+  assert.equal(await run("$('#log').firstElementChild===window.__t3Row2 && document.querySelectorAll('#log .logline').length===window.__t3Count"),true,'progress update does not rebuild the log');
+  assert.equal(await run("$('#log').scrollTop"),topBeforeProgress,'progress update does not move the reading position');
+  // A newer run replaces the old one; the old run's late done must not clear it.
+  await run(progressMsg(1,302,'thinking'));
+  await until("botProgress.runId===302");
+  await run(progressMsg(1,301,'done'));
+  await pause(80);
+  assert.equal(await run("!$('#botProgress').hidden && botProgress.runId===302"),true,'late done for an old run keeps the current progress');
+  // Another game's progress message is ignored entirely.
+  await run(`ws.onmessage({data:JSON.stringify({type:'bot-progress',gameId:'ui-smoke-other-game',actor:1,runId:999,phase:'thinking'})})`);
+  await pause(60);
+  assert.equal(await run("botProgress.runId===302"),true,'other-game progress cannot replace the current run');
+  // No private data in the live status or the log.
+  assert.equal(await run("(()=>{const t=$('#botProgress').textContent+$('#log').textContent;return !/wood|brick|sheep|wheat|ore|res\"|dev\"|token|密码/.test(t)})()"),true,'log and progress leak no private fields');
+  // Current-run done hides the box.
+  await run(progressMsg(1,302,'done'));
+  await until("$('#botProgress').hidden");
+  assert.equal(await run("$('#botProgress').textContent.trim()==='' && $('#botProgress').children.length===0"),true,'done clears the progress content');
+  // Disconnect clears live progress through state (no classic writer). Keep the
+  // socket reference: the real onclose nulls window.ws before scheduling retry.
+  await run(progressMsg(1,303,'thinking'));
+  await until("!$('#botProgress').hidden");
+  await run("window.__t3Socket=ws;ws.onclose({code:1006})");
+  await until("$('#botProgress').hidden && botProgress===null");
+  await until("ws!==null && ws.readyState===1",15000);
+  // New game: progress from the old game is ignored, log resets to the new window at top.
+  const freshLog=structuredClone(slide2);
+  freshLog.id='ui-smoke-t3-fresh';freshLog.deckLeft=25;
+  freshLog.log=[mkLog(0,{text:'新局第一条'})];
+  await run("$('#log').scrollTop=200");
+  await sendState(freshLog);
+  await until("document.querySelectorAll('#log .logline').length===1 && $('#log').firstElementChild.textContent.includes('新局第一条')");
+  assert.equal(await run("$('#log').scrollTop"),0,'new game resets the log to the top');
+  assert.equal(await run("$('#deckLeft').textContent"),'发展卡余 25','deck counter follows the new game');
+  await run(`ws.onmessage({data:JSON.stringify({type:'bot-progress',gameId:S.id,actor:1,runId:401,phase:'thinking'})})`);
+  await until("!$('#botProgress').hidden");
+  await run(`ws.onmessage({data:JSON.stringify({type:'bot-progress',gameId:'ui-smoke-t3-log',actor:1,runId:402,phase:'thinking'})})`);
+  await pause(60);
+  assert.equal(await run("botProgress.runId===401 && !$('#botProgress').hidden"),true,'old-game progress cannot touch the new game');
+  // Winner clears the progress; a later progress message for the finished game stays hidden.
+  const wonGame=structuredClone(freshLog);wonGame.winner=0;wonGame.phase='over';wonGame.endedAt=wonGame.serverNow;
+  await sendState(wonGame);
+  await until("$('#botProgress').hidden && botProgress===null");
+  await run(`ws.onmessage({data:JSON.stringify({type:'bot-progress',gameId:S.id,actor:1,runId:403,phase:'thinking'})})`);
+  await pause(60);
+  assert.equal(await run("$('#botProgress').hidden"),true,'finished game shows no live progress');
+  // New game with an EMPTY log still resets the reading position (no rows to key).
+  const emptyFresh=structuredClone(freshLog);emptyFresh.id='ui-smoke-t3-empty';emptyFresh.log=[];
+  await run("$('#log').scrollTop=150");
+  await sendState(emptyFresh);
+  await until("document.querySelectorAll('#log .logline').length===0");
+  assert.equal(await run("$('#log').scrollTop"),0,'new game with an empty log resets to the top');
+  // A late snapshot callback from the older game must not scroll the new list.
+  await run("$('#log').scrollTop=0");
+  const staleOld=structuredClone(slide2);
+  staleOld.log=[...staleOld.log,mkLog(90,{text:'旧局迟到消息'})].slice(-80);
+  await sendState(staleOld);
+  await until("$('#log').firstElementChild.textContent.includes('旧局迟到消息')");
+  await sendState(freshLog);
+  await until("document.querySelectorAll('#log .logline').length===1");
+  assert.equal(await run("$('#log').scrollTop"),0,'returning to the new game keeps its own top position');
+  // Mobile drawer: hide while scrolled into history, reopen still readable.
+  await sendState(slide2);
+  await until("document.querySelectorAll('#log .logline').length===80");
+  await viewport(390,844,true);
+  await tapElement('#mobileInfoBtn');
+  await until("$('#game').classList.contains('info-open')");
+  await run("$('#log').scrollTop=350");
+  const mobileAnchor=await run("(()=>{const box=$('#log'),top=box.getBoundingClientRect().top;const row=[...box.children].find(n=>n.getBoundingClientRect().bottom>top+1);return row.textContent})()");
+  await tapElement('#mobileInfoBtn');
+  await until("!$('#game').classList.contains('info-open')");
+  await tapElement('#mobileInfoBtn');
+  await until("$('#game').classList.contains('info-open')");
+  assert.equal(await run("(()=>{const box=$('#log'),top=box.getBoundingClientRect().top;const row=[...box.children].find(n=>n.getBoundingClientRect().bottom>top+1);return row?row.textContent:null})()"),mobileAnchor,'drawer hide/reopen keeps the reading position');
+  assert.equal(await run("$('#log').getBoundingClientRect().height>=60 && $('#log').scrollHeight>$('#log').clientHeight"),true,'mobile log remains a readable scroll area');
+  await screenshot('t3-log-mobile');
+  await tapElement('#mobileInfoBtn');
+  await until("!$('#game').classList.contains('info-open')");
+  await viewport(1440,960);
+  assert.deepEqual(consoleProblems.filter(t=>/duplicate|key/i.test(t)),[],'no duplicate-key or key warnings during the log window tests');
+  await run(`S=${JSON.stringify(crowdedState)};render()`);
   await call('Page.navigate',{url:origin+'/?ui-smoke=ai-only'});
   await until("location.search==='?ui-smoke=ai-only' && document.readyState==='complete' && typeof $==='function' && !!document.querySelector('[name=createMode]')");
   await run("document.querySelector('[name=createMode][value=\"ai-only\"]').checked=true;$('#createBtn').click()");
@@ -802,7 +957,7 @@ try{
   await until("$('#modalCard .dev-vp b') && document.activeElement===$('#modalCard')");
   assert.equal(await run("$('.dev-vp b').textContent==='胜利点卡 · '+me().dev.vp+' 张'&&!$('#yearSel')"),true,'the resumed seat opens its authoritative hand with no stale picker');
   assert.deepEqual(errors,[],'browser runtime errors');
-  console.log(JSON.stringify({passed:true,canvasClicks,players:3,touchChecks:['setup-confirm','pinch-with-pan','single-finger-pan','tap-after-pinch','discard-cards','trade-stepper'],viewports:['1440×960','390×844','320×844','320×568','320×460','768×844','844×390'],featureChecks:['trade-inventory','unavailable-reasons','sidebar-eight-players','turn-card-sort-motion','dock-hover','ai-only-room','mixed-room-eight','per-seat-difficulty','role-switch-reload','lobby-watch','spectator-token-isolation','spectator-host-reload','dice-roll-center-return','dice-roll-dedup','dice-roll-cancel','dice-roll-reduced-motion','watercolor-terrain-art','watercolor-ocean-background','layered-island-coast','watercolor-resource-icons','watercolor-dev-cards','dev-card-hover-longpress','resource-gain-animation'],terrainDrawMs,screenshots:output,browserErrors:errors},null,2));
+  console.log(JSON.stringify({passed:true,canvasClicks,players:3,touchChecks:['setup-confirm','pinch-with-pan','single-finger-pan','tap-after-pinch','discard-cards','trade-stepper'],viewports:['1440×960','390×844','320×844','320×568','320×460','768×844','844×390'],featureChecks:['trade-inventory','unavailable-reasons','sidebar-eight-players','turn-card-sort-motion','dock-hover','ai-only-room','mixed-room-eight','per-seat-difficulty','role-switch-reload','lobby-watch','spectator-token-isolation','spectator-host-reload','dice-roll-center-return','dice-roll-dedup','dice-roll-cancel','dice-roll-reduced-motion','watercolor-terrain-art','watercolor-ocean-background','layered-island-coast','watercolor-resource-icons','watercolor-dev-cards','dev-card-hover-longpress','resource-gain-animation','t3-keyed-log-window','t3-scroll-anchor','t3-bot-progress-lifecycle'],terrainDrawMs,screenshots:output,browserErrors:errors},null,2));
 } finally {
   socket?.terminate();chrome.kill();server.kill();
   await pause(200);try{fs.rmSync(profile,{recursive:true,force:true});}catch{}
