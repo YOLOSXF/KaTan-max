@@ -139,26 +139,26 @@ try{
   }
   await until("S.phase==='play'");assert.ok(canvasClicks>=4);await viewport(1440,960);
   // 用孤立的时钟快照校验倒计时显示状态；真实超时推进由网络与规则测试覆盖。
-  // T7: #turnTimer 由 Vue ActionTimer 渲染；改完快照后等待 Vue 提交/共享时钟 tick，再读 DOM。
+  // T1: #turnBanner/#turnTimer 由 Vue 渲染；原地改写夹具后用 notifySnapshot 发布，等待 Vue 提交/共享时钟 tick，再读 DOM。
   const settled = () => run("new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(()=>r(true))))");
   const timerNow = () => run(`(()=>{const t=document.querySelector('#turnTimer');return t?{hidden:t.hidden,label:t.querySelector('.timer-label')?.textContent||'',value:t.querySelector('.timer-value')?.textContent||'',urgent:t.classList.contains('is-urgent'),expired:t.classList.contains('is-expired')}:null})()`);
-  await run("window.__t7Timers=S.timers; S.timers=[{actor:S.viewer,kind:'turn',deadline:displayServerNow()+65000}]; renderHeader(); renderTurnTimer(); 'ok'");
+  await run("window.__t7Timers=S.timers; S.timers=[{actor:S.viewer,kind:'turn',deadline:window.katanBridge.displayServerNow()+65000}]; window.katanBridge.notifySnapshot(); 'ok'");
   await until("document.querySelector('#turnTimer')?.getClientRects().length>0 && /^01:0[45]$/.test(document.querySelector('#turnTimer .timer-value')?.textContent||'')");
   let t = await timerNow();
   const timerView={visible:!t.hidden,ownLabel:t.label,ownValue:t.value,urgent1:t.urgent};
-  await run("S.timers=[{actor:S.viewer,kind:'discard',deadline:displayServerNow()+9000}]; renderHeader(); renderTurnTimer(); 'ok'");
+  await run("S.timers=[{actor:S.viewer,kind:'discard',deadline:window.katanBridge.displayServerNow()+9000}]; window.katanBridge.notifySnapshot(); 'ok'");
   await until("document.querySelector('#turnTimer .timer-label')?.textContent==='你的弃牌' && document.querySelector('#turnTimer')?.classList.contains('is-urgent')");
   t = await timerNow(); timerView.discardLabel=t.label; timerView.urgent=t.urgent;
-  await run("S.timers=[{actor:S.viewer,kind:'turn',deadline:displayServerNow()-1}]; renderHeader(); renderTurnTimer(); 'ok'");
+  await run("S.timers=[{actor:S.viewer,kind:'turn',deadline:window.katanBridge.displayServerNow()-1}]; window.katanBridge.notifySnapshot(); 'ok'");
   await until("document.querySelector('#turnTimer .timer-value')?.textContent==='00:00' && document.querySelector('#turnTimer')?.classList.contains('is-expired')");
   t = await timerNow(); timerView.expiredValue=t.value; timerView.expired=t.expired;
-  await run("S.timers=[{actor:(S.viewer+1)%S.players.length,kind:'turn',deadline:displayServerNow()+30000}]; renderHeader(); renderTurnTimer(); 'ok'");
+  await run("S.timers=[{actor:(S.viewer+1)%S.players.length,kind:'turn',deadline:window.katanBridge.displayServerNow()+30000}]; window.katanBridge.notifySnapshot(); 'ok'");
   await until("document.querySelector('#turnTimer .timer-label')?.textContent && !document.querySelector('#turnTimer .timer-label').textContent.startsWith('你的')");
   timerView.otherLabel=(await timerNow()).label;
-  await run("S.timers=[]; renderHeader(); renderTurnTimer(); 'ok'");
+  await run("S.timers=[]; window.katanBridge.notifySnapshot(); 'ok'");
   await until("document.querySelector('#turnTimer')?.hidden===true && document.querySelector('#turnTimer')?.getClientRects().length===0");
   timerView.hidden=(await timerNow()).hidden;
-  await run("S.timers=window.__t7Timers; renderHeader(); renderTurnTimer(); 'ok'");
+  await run("S.timers=window.__t7Timers; window.katanBridge.notifySnapshot(); 'ok'");
   await settled();
   assert.equal(timerView.visible,true,'countdown is visible for an active clock');
   assert.equal(timerView.ownLabel,'你的回合');
@@ -431,16 +431,16 @@ try{
   for(const width of [320,768]){await viewport(width,844,true);assert.equal(await run('document.documentElement.scrollWidth<=innerWidth'),true,`no horizontal page overflow at ${width}`);await screenshot('game-'+width);}
   for(const width of [320,390,768]) {
     await viewport(width,844,true);
-    // T7: #turnTimer is Vue-owned; publish the timer snapshot, wait for Vue to commit and
-    // the shared display clock tick (which repaints the plaque), then measure.
-    await run("window.__t7FitSaved=S.timers; S.timers=[{actor:S.viewer,kind:'turn',deadline:displayServerNow()+300000}]; renderHeader(); renderTurnTimer(); 'ok'");
+    // T1: #turnTimer is Vue-owned; publish the in-place timer fixture, wait for Vue to
+    // commit and the shared display clock tick (which repaints the plaque), then measure.
+    await run("window.__t7FitSaved=S.timers; S.timers=[{actor:S.viewer,kind:'turn',deadline:window.katanBridge.displayServerNow()+300000}]; window.katanBridge.notifySnapshot(); 'ok'");
     await until("document.querySelector('#turnTimer')?.getClientRects().length>0 && !document.querySelector('#turnTimer')?.hidden");
     await run("new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(()=>r(true))))");
     const fit=await run(`(()=>{
       const r=$('#turnTimer').getBoundingClientRect();
       return {hidden:$('#turnTimer').hidden,left:r.left,right:r.right,vw:innerWidth,scroll:document.documentElement.scrollWidth<=innerWidth,text:$('#turnTimer').textContent};
     })()`);
-    await run("S.timers=window.__t7FitSaved; renderHeader(); renderTurnTimer(); 'ok'");
+    await run("S.timers=window.__t7FitSaved; window.katanBridge.notifySnapshot(); 'ok'");
     assert.equal(fit.hidden,false,`countdown visible at ${width}px`);
     assert.ok(fit.left>=0&&fit.right<=fit.vw,`countdown stays inside ${width}px viewport`);
     assert.equal(fit.scroll,true,`countdown does not cause horizontal overflow at ${width}px`);
@@ -622,7 +622,9 @@ try{
   assert.equal(await run("$('.bot-progress-head b').textContent"),`${crowded.players[1].name} · 2 号`,'live status names the acting seat');
   assert.equal(await run("$('#log').getBoundingClientRect().height>=100"),true,'island activity has a dedicated scrolling area');
   assert.equal(await run("$('#log').firstElementChild.textContent.includes(S.log.at(-1).text)"),true,'newest activity appears first');
-  assert.equal(await run("(()=>{S.startedAt=1000;S.endedAt=66000;renderDuration();return $('#gameDuration').textContent})()"),'00:01:05','finished game duration uses server timestamps');
+  await run("(()=>{const n=structuredClone(S);n.startedAt=1000;n.endedAt=66000;ws.onmessage({data:JSON.stringify({type:'state',state:n})})})()");
+  await until("$('#gameDuration').textContent==='00:01:05'");
+  assert.equal(await run("$('#gameDuration').textContent"),'00:01:05','finished game duration uses server timestamps');
   assert.equal(await run("[...$('#playerCards').children].every(card=>{const rect=card.getBoundingClientRect();return rect.top>=70&&rect.bottom<$('.logbox').getBoundingClientRect().top}) && $('#playerCards').scrollHeight<=$('#playerCards').clientHeight+1"),true,'all eight players are visible without roster scrolling');
   await screenshot('sidebar-eight-players');
   await run(`ws.onmessage({data:JSON.stringify({type:'bot-progress',gameId:S.id,actor:1,runId:99,phase:'done'})})`);

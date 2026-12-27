@@ -7,7 +7,8 @@ import TradeOfferDialog from './components/game/dialogs/TradeOfferDialog.vue'
 import TradeOfferBar from './components/game/dialogs/TradeOfferBar.vue'
 import { observeOffers } from './state/trade'
 import DialogHost from './components/game/dialogs/DialogHost.vue'
-import ActionTimer from './components/game/ActionTimer.vue'
+import GameHeader from './components/game/GameHeader.vue'
+import GameDuration from './components/game/GameDuration.vue'
 import { bindDockHover } from './components/game/dockHover'
 import { installSettlementBridge } from './state/settlement'
 import { installDialogBridge, installLegacyBridge } from './bridge/legacy'
@@ -45,26 +46,6 @@ installSettlementBridge()
 // Register cleanup as panels mount, so failure at any later mount point can
 // dispose the earlier panels while retaining the lobby's error presentation.
 const panelDisposers: (() => void)[] = []
-// The header timer plaque. The classic banner is still rewritten as HTML, so
-// the Vue ActionTimer is mounted on demand as a sibling of the banner text: one
-// plaque per banner element, reused across redraws and disposed with the app.
-// The timer node is created by Vue only (the classic page never writes it).
-const turnTimers = new WeakMap<Element, HTMLElement>()
-window.__katanTurnTimer = {
-  turnTimerHost(banner: Element | null) {
-    if (!banner) throw new Error('Missing #turnBanner')
-    const existing = turnTimers.get(banner)
-    if (existing) return existing
-    const host = document.createElement('span')
-    host.className = 'turn-timer-host'
-    host.style.display = 'contents'
-    turnTimers.set(banner, host)
-    mountPanel(ActionTimer, host)
-    const timer = host.querySelector('.turn-timer')
-    if (timer) timer.id = 'turnTimer'
-    return host
-  },
-}
 function disposePanels() {
   while (panelDisposers.length) panelDisposers.pop()?.()
 }
@@ -92,6 +73,11 @@ async function start() {
   app.mount('#lobby')
   await loadClassic(gameUrl)
   await loadClassic(boardUrl)
+  // Vue owns the header contents (room code, banner, single stable #turnTimer,
+  // connection label and controls) and the board caption (#boardSubtitle +
+  // #gameDuration). Both mount through the same disposer tracking as the rest.
+  mountPanel(GameHeader, 'gameHeader')
+  mountPanel(GameDuration, 'boardCaptionHost')
   mountPanel(PlayerPanel, 'playerCards')
   mountPanel(HandTray, 'handTray')
   mountPanel(SettlementView, 'result')

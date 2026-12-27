@@ -8,6 +8,7 @@ import {
 } from '../state/dialogs'
 import { actionTimerDisplay, displayServerNow, gameDurationDisplay, recordClockSnapshot } from '../state/clock'
 import { createSession } from '../transport/session'
+import { copyCurrentInviteLink } from '../share'
 import type { GameAction, GameSnapshot } from '../types/game'
 import type { ClientMessage, PublicRoom, ServerMessage } from '../types/protocol'
 import type { DialogCloseReason, DialogKind, DialogState } from '../state/dialogs'
@@ -18,11 +19,9 @@ interface Presentation {
   resetGame(): void
   showRoom(next: PublicRoom): void
   renderBotProgress(): void
-  connectionStatus(label: string, offline: boolean): void
   disconnected(): void
   error(message: string): void
   toast(message: string): void
-  copyLink(): void
   /** Focus a visible operation entry when a closing dialog's opener is no longer usable. */
   focusOperationEntry?(): void
 }
@@ -71,8 +70,8 @@ declare global {
       restartFailed(): void
     }
     openResultScreen(): void
-    /** Internal startup hook: the Vue header timer host used by the classic banner. */
-    __katanTurnTimer?: { turnTimerHost(banner: Element | null): HTMLElement }
+    /** Transitional stats toggle exported by the classic game script until T2. */
+    toggleStats?(): void
   }
 }
 
@@ -122,12 +121,12 @@ function onMessage(message: ServerMessage) {
 }
 
 export function installLegacyBridge() {
-  const labels = { connecting: '连接中', connected: '已连接', disconnected: '连接断开', rejected: '未连接' }
   const session = createSession({
     onMessage,
+    // The reactive connection ref is the single source; GameHeader renders the
+    // label/offline class from it. No classic presentation writer remains.
     onConnection(status) {
       setConnection(status)
-      if (status !== 'idle') window.katanPresentation.connectionStatus(labels[status], status !== 'connected')
     },
     onDisconnect() {
       clearBotProgress()
@@ -161,7 +160,7 @@ export function installLegacyBridge() {
     canResume: session.canResume,
     send: sendCommand,
     toast: message => window.katanPresentation.toast(message),
-    copyLink: () => window.katanPresentation.copyLink(),
+    copyLink: () => { void copyCurrentInviteLink() },
   }
   return session
 }

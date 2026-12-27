@@ -33,7 +33,10 @@ export async function checkDelayedBoardStartup({ call, run, until, socket, setup
       // classic page must start cleanly with no dialog nodes in the document: #modal
       // and #modalCard are Vue-owned and only exist after DialogHost mounts.
       assert.equal(await run("document.querySelector('#modal')===null && document.querySelector('#modalCard')===null && document.getElementById('vueModalHost').children.length===0"), true, 'classic startup never requires the Vue dialog nodes (no module-init #modal/#modalCard reads)');
-      assert.equal(await run("typeof openTrade==='function' && typeof closeModal==='function' && typeof renderModals==='function' && typeof renderClock==='function' && window.katanDialogs.vueOwnsTop()===false"), true, 'classic dialog forwards evaluate before any card/host exists');
+      assert.equal(await run("typeof openTrade==='function' && typeof closeModal==='function' && typeof renderModals==='function' && window.katanDialogs.vueOwnsTop()===false"), true, 'classic dialog forwards evaluate before any card/host exists');
+      // T1: the header/banner/duration writers are gone from the classic page;
+      // Vue owns them and the classic script must not query them at load time.
+      assert.equal(await run("['renderHeader','renderDuration','renderTurnTimer','renderHeaderTimer','renderClock','connectionStatus','copyLink'].every(n=>{let v;try{v=eval(n)}catch(e){return e instanceof ReferenceError}return typeof v!=='function'}) && typeof window.__katanTurnTimer==='undefined'"), true, 'the removed classic header/duration globals no longer exist');
       assert.equal(await run("window.katanDialogs.open('help')"), false, 'no dialog opens before DialogHost mounted');
       await run("window.katanDialogs.reset()");
     } finally {

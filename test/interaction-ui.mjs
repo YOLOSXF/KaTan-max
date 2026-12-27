@@ -1095,8 +1095,8 @@ try {
     const fixture = "n=>{n.current=n.viewer;n.rolled=true;n.eventPending=false;n.offer=null;n.stealFrom=[];n.stealPending=false;n.players[n.viewer].needDiscard=false;n.discardCount=0;n.settings={...n.settings,actionSeconds:60};n.timers=[{actor:n.viewer,kind:'turn',deadline:n.serverNow+60000}];n.startedAt=n.serverNow-61000;}";
     await patchState(fixture);
     // Wait until the Vue header timer reflects the published snapshot (a later real snapshot may overwrite the fixture).
-    // T7: the header timer node is now created by Vue (ActionTimer) instead of the classic
-    // renderHeader() rewrite, so hold the query until the header contains a committed Vue timer.
+    // T1: the header banner and its timer node are created by Vue (TurnBanner +
+    // ActionTimer), so hold the query until the header contains a committed Vue timer.
     // (ActionTimer creates its DOM nodes on its first non-null display, so wait for the
     // rendered timer to appear; until then #turnTimer has no Vue instance/children.)
     await until("!!document.querySelector('#turnTimer') && !document.querySelector('#turnTimer').hasAttribute('hidden')");
@@ -1170,7 +1170,7 @@ try {
     assert.equal(await run('window.__commands.filter(c=>c.command===true).length'), 0, 'an expired display never sends an action from the client');
     // No clock (actionSeconds 0 on the real room): both outlets go hidden with no stale text state.
     await patchState("n=>{n.timers=[];n.settings={...n.settings,actionSeconds:0};}");
-    await run('renderTurnTimer()');
+    await until("$('#turnTimer').hidden");
     assert.equal(await run("$('#turnTimer').hidden&&document.querySelector('#turnTimer').classList.contains('is-expired')===false&&!document.querySelector('#turnTimer').hasAttribute('aria-label')"), true, 'no active timer hides the plaque and clears state');
     await run('render()');
     assert.equal(await run("$('#turnTimer').hidden"), true);
@@ -1235,7 +1235,7 @@ try {
     assert.equal(/#modalCard|#vueModalCard|#offerDialogCard|#offerBar|#modal\b/.test(classicBoard), false, 'the classic board script never selects dialog nodes');
     assert.deepEqual(await run("['modalKind','modalFocus','openModal','syncModalOverlay','clearLegacyCard','restoreModalFocus','renderOffer'].map(n=>{let v;try{v=typeof eval(n)}catch(e){v='undefined'}return v})"), ['undefined','undefined','undefined','undefined','undefined','undefined','undefined'], 'none of the removed classic dialog globals exist at runtime');
     assert.equal(await run("typeof window.katanPresentation.closeModal==='undefined' && typeof window.katanPresentation.syncModalOverlay==='undefined' && typeof window.katanPresentation.focusOperationEntry==='function'"), true, 'the modal hand-off hooks are gone from katanPresentation; the focus fallback used by DialogHost remains');
-    assert.equal(await run("typeof renderClock==='function' && (()=>{try{return typeof renderClock()}catch(e){return 'err'}})()==='undefined'"), true, 'the classic duration clock callback stays internal to the game script and only renders the duration text');
+    assert.equal(await run("['renderHeader','renderDuration','renderTurnTimer','renderHeaderTimer','renderClock','connectionStatus','copyLink'].every(n=>{let v;try{v=eval(n)}catch(e){return e instanceof ReferenceError}return typeof v!=='function'}) && typeof window.__katanTurnTimer==='undefined'"), true, 'T1: the classic header/duration writers and the turn-timer host bridge are gone; Vue owns those nodes');
     assert.equal(await run("typeof window.claimLegacy==='undefined' && typeof window.openModal==='undefined' && typeof window.modalKind==='undefined'"), true, 'no classic modal globals are exposed');
     // Classic modules that run at load (board.js) never read a dialog host that is not mounted yet:
     // the host mount point is the only dialog node in the static document, and #modal exists only
@@ -1255,12 +1255,15 @@ try {
     const captureListeners = await captureStacks();
     assert.ok(captureListeners.length >= 2 && captureListeners.length <= 3, 'only the Vue dialog/offer/settlement layers install capture keydown listeners');
     assert.equal(await run("document.querySelector('#modal').getAttribute('aria-modal')===null && document.querySelector('#modalCard').getAttribute('aria-modal')==='true'"), true, 'the backdrop is a plain wrapper; the card carries the dialog semantics');
-    // T7 follow-up: the classic renderHeader() rewrites #turnBanner HTML and re-appends the
-    // single timer host. With an active timer in a human play turn the Vue timer instance must
-    // be the very same node before/after those rewrites (count stays one).
+    // T1: #turnBanner is a Vue component and #turnTimer its stable ActionTimer child.
+    // With an active timer in a human play turn the very same node must survive
+    // snapshot republication and selection-mode toggles (count stays one).
     await patchState("n=>{n.current=n.viewer;n.players[n.viewer].ports={wood:4,brick:4,sheep:4,wheat:4,ore:4};n.offer=null;n.settings={...n.settings,actionSeconds:60};n.timers=[{actor:n.viewer,kind:'turn',deadline:n.serverNow+40000}];}");
     await until("!$('#turnTimer').hidden && $('#turnTimer .timer-label').textContent==='你的回合'");
-    assert.equal(await run("(()=>{const before=document.querySelector('#turnTimer');const banner=$('#turnBanner');const host=before.parentElement;before.__t8Same=true;renderHeader();renderHeader();const after=document.querySelector('#turnTimer');return document.querySelectorAll('#turnTimer').length===1 && after===before && after.__t8Same===true && banner.contains(host) && after.hasAttribute('data-vue-owned')})()"), true, 'renderHeader() rewrites keep the exact same single #turnTimer node');
+    assert.equal(await run("(()=>{const before=document.querySelector('#turnTimer');const banner=$('#turnBanner');before.__t8Same=true;window.katanBridge.notifySnapshot();window.katanBridge.notifySnapshot();togglePick('road');togglePick('road');const after=document.querySelector('#turnTimer');return document.querySelectorAll('#turnTimer').length===1 && after===before && after.__t8Same===true && banner.contains(after) && after.hasAttribute('data-vue-owned')})()"), true, 'snapshot updates and selection toggles keep the exact same single #turnTimer node');
+    await patchState("n=>{n.timers=[{actor:n.viewer,kind:'turn',deadline:n.serverNow+39000}];}");
+    await until("$('#turnTimer .timer-value').textContent==='00:39'||$('#turnTimer .timer-value').textContent==='00:38'");
+    assert.equal(await run("(()=>{const t=document.querySelector('#turnTimer');return document.querySelectorAll('#turnTimer').length===1 && t.__t8Same===true})()"), true, 'a further same-game snapshot keeps the same #turnTimer node');
     await humanTurn();
     assert.equal(await run("[...document.querySelectorAll('.modal-card,[role=dialog][data-vue-owned]')].filter(n=>n.id!=='modalCard').filter(n=>n.id!=='offerDialogCard'&&n.id!=='resultSheet').length"), 0, 'no other dialog card exists in the page');
     assert.equal(await run("document.querySelectorAll('#vueModalCard').length===0 && document.querySelectorAll('#vueModalHost > #modal').length===1"), true, 'the temporary #vueModalCard and dual-card markup are gone; #modal is a Vue root under #vueModalHost');
