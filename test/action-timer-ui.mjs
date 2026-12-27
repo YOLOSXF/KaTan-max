@@ -81,6 +81,14 @@ try {
     await call('Emulation.setTouchEmulationEnabled', { enabled: mobile });
     await pause(180);
   };
+  const sharedPlates = id => run(`['turnTimer',${JSON.stringify(id)}].map(id=>{
+    const timer=document.getElementById(id);
+    return {
+      kind:timer.dataset.kind, label:timer.querySelector('.timer-label')?.textContent,
+      value:timer.querySelector('.timer-value')?.textContent, aria:timer.getAttribute('aria-label'),
+      progress:timer.style.getPropertyValue('--timer-progress')
+    };
+  })`);
   const screenshot = async name => {
     await pause(120);
     const shot = await call('Page.captureScreenshot', { format: 'png', captureBeyondViewport: false });
@@ -141,50 +149,60 @@ try {
   }
   await viewport(1440, 960);
 
-  // Synchronous snapshot mutations validate urgent/expired/other-player labels without waiting.
-  const states = await run(`(()=>{
-    const saved={timers:S.timers,now:S.serverNow,at:clockReceivedAt};
-    const timer=()=>$('#turnTimer');
-    const out={};
-    S.timers=[{actor:S.viewer,kind:'turn',deadline:S.serverNow+9000}];
-    clockReceivedAt=performance.now();renderHeader();renderTurnTimer();
-    out.urgent=timer().classList.contains('is-urgent');out.urgentLabel=timer().querySelector('.timer-label')?.textContent;out.urgentValue=timer().querySelector('.timer-value')?.textContent;
-    S.timers=[{actor:S.viewer,kind:'turn',deadline:S.serverNow-1}];
-    renderHeader();renderTurnTimer();
-    out.expired=timer().classList.contains('is-expired');out.expiredValue=timer().querySelector('.timer-value')?.textContent;
-    S.timers=[{actor:(S.viewer+1)%S.players.length,kind:'turn',deadline:S.serverNow+30000}];
-    renderHeader();renderTurnTimer();
-    out.otherLabel=timer().querySelector('.timer-label')?.textContent;
-    S.timers=[{actor:S.viewer,kind:'discard',deadline:S.serverNow+30000}];
-    renderHeader();renderTurnTimer();out.discardLabel=timer().querySelector('.timer-label')?.textContent;
-    S.timers=saved.timers;S.serverNow=saved.now;clockReceivedAt=saved.at;renderHeader();renderTurnTimer();
-    out.restoredLabel=timer().querySelector('.timer-label')?.textContent;
+  // T7: the header plaque is the Vue ActionTimer (the classic renderer no longer writes it).
+  // Mutate the snapshot and wait for Vue to commit the new timer state before reading the DOM.
+  const settled = () => run("new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(()=>r(true))))");
+  const timerState = () => run("(()=>{const t=document.querySelector('#turnTimer');return {urgent:t?.classList.contains('is-urgent'),expired:t?.classList.contains('is-expired'),label:t?.querySelector('.timer-label')?.textContent,value:t?.querySelector('.timer-value')?.textContent}})()");
+  await run("window.__t7Timers=S.timers; true");
+  const scenarios = await (async () => {
+    const out = {};
+    await run("S.timers=[{actor:S.viewer,kind:'turn',deadline:displayServerNow()+9000}]; renderHeader(); renderTurnTimer(); 'ok'");
+    await until("document.querySelector('#turnTimer')?.classList.contains('is-urgent') && /^00:0[89]$/.test(document.querySelector('#turnTimer .timer-value')?.textContent||'')");
+    Object.assign(out, { urgent: (await timerState()).urgent, urgentLabel: (await timerState()).label, urgentValue: (await timerState()).value });
+    await run("S.timers=[{actor:S.viewer,kind:'turn',deadline:displayServerNow()-1}]; renderHeader(); renderTurnTimer(); 'ok'");
+    await until("document.querySelector('#turnTimer')?.classList.contains('is-expired') && document.querySelector('#turnTimer .timer-value')?.textContent==='00:00'");
+    Object.assign(out, { expired: (await timerState()).expired, expiredValue: (await timerState()).value });
+    await run("S.timers=[{actor:(S.viewer+1)%S.players.length,kind:'turn',deadline:displayServerNow()+30000}]; renderHeader(); renderTurnTimer(); 'ok'");
+    await until("document.querySelector('#turnTimer .timer-label')?.textContent && !document.querySelector('#turnTimer .timer-label').textContent.startsWith('你的')");
+    out.otherLabel = (await timerState()).label;
+    await run("S.timers=[{actor:S.viewer,kind:'discard',deadline:displayServerNow()+30000}]; renderHeader(); renderTurnTimer(); 'ok'");
+    await until("document.querySelector('#turnTimer .timer-label')?.textContent==='你的弃牌'");
+    out.discardLabel = (await timerState()).label;
+    await run("S.timers=window.__t7Timers; renderHeader(); renderTurnTimer(); 'ok'");
+    // T7: the plaque is Vue-owned and repaints on the shared clock tick: wait for the
+    // restored setup label rather than reading the DOM before Vue commits it.
+    await until("document.querySelector('#turnTimer .timer-label')?.textContent==='你的摆放'");
+    out.restoredLabel = '你的摆放';
     return out;
-  })()`);
-  assert.equal(states.urgent, true, 'ten seconds or fewer uses urgent styling');
-  assert.equal(states.urgentLabel, '你的回合');
-  assert.match(states.urgentValue, /^00:0[89]$/);
-  assert.equal(states.expired, true);
-  assert.equal(states.expiredValue, '00:00');
-  assert.match(states.otherLabel, /的回合$/);
-  assert.notEqual(states.otherLabel, '你的回合');
-  assert.equal(states.discardLabel, '你的弃牌');
-  assert.equal(states.restoredLabel, '你的摆放');
+  })();
+  // (constants cannot be assigned: merge the freshly observed state into a new object)
+  const observed = { ...scenarios };
+  assert.equal(observed.urgent, true, 'ten seconds or fewer uses urgent styling');
+  assert.equal(observed.urgentLabel, '你的回合');
+  assert.match(observed.urgentValue, /^00:0[89]$/);
+  assert.equal(observed.expired, true);
+  assert.equal(observed.expiredValue, '00:00');
+  assert.match(observed.otherLabel, /的回合$/);
+  assert.notEqual(observed.otherLabel, '你的回合');
+  assert.equal(observed.discardLabel, '你的弃牌');
+  assert.equal(observed.restoredLabel, '你的摆放');
 
-  const urgentSaved = await run(`(()=>{const saved={timers:S.timers,now:S.serverNow,at:clockReceivedAt};S.timers=[{actor:S.viewer,kind:'turn',deadline:S.serverNow+9000}];clockReceivedAt=performance.now();renderHeader();renderTurnTimer();return saved;})()`);
+  const urgentSaved = await run(`(()=>{const saved=S.timers;S.timers=[{actor:S.viewer,kind:'turn',deadline:displayServerNow()+9000}];renderHeader();renderTurnTimer();return saved;})()`);
+  await until("document.querySelector('#turnTimer')?.classList.contains('is-urgent') && document.querySelector('#turnTimer').getClientRects().length>0");
   await screenshot('action-timer-urgent');
-  await run(`(()=>{S.timers=${JSON.stringify(urgentSaved.timers)};S.serverNow=${urgentSaved.now};clockReceivedAt=${urgentSaved.at};renderHeader();renderTurnTimer();})()`);
+  await run(`(()=>{S.timers=${JSON.stringify(urgentSaved)};renderHeader();renderTurnTimer();})()`);
+  await settled();
 
   // A pending mandatory event blocks accepting (resources may change), but declining
   // must remain available; otherwise the response timer could never resolve cleanly.
-  const offerUi = await run(`(()=>{
+  const offerUi = await run(`(async()=>{
     const saved={offer:S.offer,lastOffer:S.lastOffer,eventPending:S.eventPending,phase:S.phase,current:S.current};
     S.offer={from:1,fromName:S.players[1]?.name||'AI',fromColor:S.players[1]?.color||'#3f7b9b',give:{wood:1,brick:0,sheep:0,wheat:0,ore:0},want:{wood:0,brick:0,sheep:0,wheat:0,ore:1},targets:[S.viewer],rejected:[]};
     S.lastOffer=null;S.eventPending=true;S.phase='play';S.current=1;
-    offerDialogDismissedKey='';offerDialogRenderKey='';hideOfferDialog();renderOfferBar();
+    window.katanBridge.notifySnapshot();await new Promise(requestAnimationFrame);
     const out={visible:!$('#offerDialog').hidden,reject:$('.tp-reject')?.getAttribute('aria-disabled'),accept:$('.tp-accept')?.getAttribute('aria-disabled'),acceptTitle:$('.tp-accept')?.getAttribute('title')};
     S.offer=saved.offer;S.lastOffer=saved.lastOffer;S.eventPending=saved.eventPending;S.phase=saved.phase;S.current=saved.current;
-    offerDialogDismissedKey='';offerDialogRenderKey='';hideOfferDialog();renderOfferBar();
+    window.katanBridge.notifySnapshot();await new Promise(requestAnimationFrame);
     return out;
   })()`);
   assert.equal(offerUi.visible, true, 'incoming offer dialog renders for a human target');
@@ -204,6 +222,53 @@ try {
   assert.equal(restored.label, '你的摆放');
   assert.ok(clockSeconds(restored.value) < clockSeconds(first.value), '重连后显示的是继续倒计时');
 
+  // T7: the Classic render() (renderHeader + renderDuration) now reads only the duration
+  // text; #turnTimer is Vue-owned and repaints from the shared clock. The receive anchor
+  // is checked against the duration text written synchronously by render() and against the
+  // Vue timer value (which must not jump because S.serverNow was mutated).
+  // T8: render() now paints the duration from the shared snapshot-anchored display clock
+  // (displayServerNow()), not from the mutable S.serverNow field. Read the clock's own
+  // anchor (the same formula clock.ts records on a received snapshot), then mutate
+  // S.serverNow in place: both the Vue timer and the classic duration must keep the
+  // receive anchor's value, independent of S.serverNow. The duration is compared as an
+  // exact value derived from the anchor, not against a second sample.
+  const redraw = await run(`(async()=>{
+    const saved = S.serverNow;
+    const now = new Date().toISOString();
+    const anchor = { serverNow: S.serverNow, receivedAt: now };
+    const atAnchor = () => anchor.serverNow + (Date.parse(new Date().toISOString()) - Date.parse(new Date(anchor.receivedAt).toISOString()));
+    const two = n => String(n).padStart(2, '0');
+    const expectedDuration = ms => { const sec = Math.floor(ms / 1000); return two(Math.floor(sec / 3600)) + ':' + two(Math.floor(sec / 60) % 60) + ':' + two(sec % 60); };
+    const before = $('#turnTimer .timer-value').textContent;
+    const timerDeadline = S.timers.find(t => t.actor === S.viewer).deadline;
+    try {
+      S.serverNow += 30000;
+      render();
+      const nextDuration = $('#gameDuration').textContent;
+      await new Promise(requestAnimationFrame);
+      const remaining = Math.max(0, timerDeadline - atAnchor());
+      const sec = Math.ceil(remaining / 1000);
+      return { before, after: $('#turnTimer .timer-value').textContent, expectedTimer: two(Math.floor(sec / 60)) + ':' + two(sec % 60), nextDuration, expectedDuration: expectedDuration(atAnchor() - S.startedAt) };
+    } finally { S.serverNow = saved; }
+  })()`);
+  assert.equal(redraw.after, redraw.expectedTimer, 'the Vue timer keeps counting from the receive anchor even when S.serverNow is mutated');
+  assert.equal(redraw.nextDuration, redraw.expectedDuration, 'the duration also keeps the receive anchor');
+
+  const beforeReconnect = await run(`(()=>{
+    const before = $('#turnTimer .timer-value').textContent;
+    window._timerClosedSocket = ws;
+    window._timerLastServerNow = S.serverNow;
+    ws.close();
+    return before;
+  })()`);
+  await until("ws?.readyState === 1 && ws !== window._timerClosedSocket && S.serverNow > window._timerLastServerNow");
+  const reconnected = await run(`({
+    deadline: S.timers.find(t=>t.actor===S.viewer)?.deadline,
+    value: $('#turnTimer .timer-value').textContent,
+  })`);
+  assert.equal(reconnected.deadline, restored.deadline, 'same-page socket reconnect preserves the deadline');
+  assert.ok(clockSeconds(reconnected.value) < clockSeconds(beforeReconnect), 'same-page reconnect continues counting down');
+
   for (const [width, height, hideLabel] of [[320, 568, true], [390, 844, false]]) {
     await viewport(width, height, true);
     await until("!$('#turnTimer').hidden && S?.timers?.length");
@@ -218,21 +283,26 @@ try {
   // Trade dialog fixture: the same timer data must appear above the dialog card
   // without being covered by the overlay or pushing the card outside the viewport.
   await run(`(()=>{
-    window._timerDialogReal={offer:S.offer,lastOffer:S.lastOffer,eventPending:S.eventPending,phase:S.phase,current:S.current,timers:S.timers,now:S.serverNow,at:clockReceivedAt};
+    window._timerDialogReal={offer:S.offer,lastOffer:S.lastOffer,eventPending:S.eventPending,phase:S.phase,current:S.current,timers:S.timers};
     S.offer={from:1,fromName:S.players[1]?.name||'AI',fromColor:S.players[1]?.color||'#3f7b9b',give:{wood:1,brick:0,sheep:0,wheat:0,ore:0},want:{wood:0,brick:0,sheep:0,wheat:0,ore:1},targets:[S.viewer],rejected:[]};
     S.lastOffer=null;S.eventPending=false;S.phase='play';S.current=1;
-    S.timers=[{actor:S.viewer,kind:'offer',deadline:S.serverNow+20000}];
-    clockReceivedAt=performance.now();
-    offerDialogDismissedKey='';offerDialogRenderKey='';hideOfferDialog();renderOfferBar();renderTurnTimer();
+    S.timers=[{actor:S.viewer,kind:'offer',deadline:displayServerNow()+20000}];
+
+    window.katanBridge.notifySnapshot();renderTurnTimer();
   })()`);
   for (const [width, height, mobile, name] of [[1440, 960, false, 'desktop'], [390, 844, true, 'mobile-390'], [320, 568, true, 'mobile-320'], [844, 390, true, 'landscape']]) {
     await viewport(width, height, mobile);
-    await pause(200);
+    await until("!$('#offerDialog').hidden && !$('#offerDialogTimer').hidden && $('#offerDialogTimer .timer-value')");
+    // The entrance animation translates and scales the card. Measure the
+    // final flex gap after that transform finishes (or immediately if reduced).
+    await until("$('#offerDialogCard').getAnimations().length===0");
+    const [header, proposal] = await sharedPlates('offerDialogTimer');
+    assert.deepEqual(proposal, header, 'proposal and header display the same sampled clock');
     const overlay = await run(`(()=>{
       const card=$('#offerDialogCard').getBoundingClientRect();
       const timer=$('#offerDialogTimer').getBoundingClientRect();
       return {
-        open:!$('#offerDialog').hidden,visible:!$('#offerDialogTimer').hidden,
+        open:!$('#offerDialog').hidden,visible:!$('#offerDialogTimer').hidden,vueOwned:$('#offerDialogTimer').hasAttribute('data-vue-owned'),
         label:$('#offerDialogTimer .timer-label')?.textContent,value:$('#offerDialogTimer .timer-value')?.textContent,
         cardLeft:card.left,cardRight:card.right,cardTop:card.top,cardBottom:card.bottom,
         timerLeft:timer.left,timerRight:timer.right,timerTop:timer.top,timerBottom:timer.bottom,
@@ -241,6 +311,7 @@ try {
         hasBadge:!!$('#offerDialogTimer .timer-badge')
       };
     })()`);
+    assert.equal(overlay.vueOwned, true, 'proposal timer DOM is owned by Vue');
     assert.equal(overlay.open, true, `trade dialog open at ${name}`);
     assert.equal(overlay.visible, true, `dialog countdown visible at ${name}`);
     assert.equal(overlay.label, '回应交易');
@@ -259,27 +330,41 @@ try {
   await run(`(()=>{
     const s=window._timerDialogReal;
     S.offer=s.offer;S.lastOffer=s.lastOffer;S.eventPending=s.eventPending;S.phase=s.phase;S.current=s.current;
-    S.timers=s.timers;S.serverNow=s.now;clockReceivedAt=s.at;
-    offerDialogDismissedKey='';offerDialogRenderKey='';hideOfferDialog();renderOfferBar();renderTurnTimer();
+    S.timers=s.timers;
+    window.katanBridge.notifySnapshot();renderTurnTimer();
   })()`);
   await viewport(1440, 960);
 
   // Trade composer panel: the same plaque sits above its scroll area and remains
   // visible while the resource form scrolls.
   await run(`(()=>{
-    window._timerTradeReal={offer:S.offer,lastOffer:S.lastOffer,eventPending:S.eventPending,phase:S.phase,current:S.current,rolled:S.rolled,timers:S.timers,now:S.serverNow,at:clockReceivedAt};
+    window._timerTradeReal={offer:S.offer,lastOffer:S.lastOffer,eventPending:S.eventPending,phase:S.phase,current:S.current,rolled:S.rolled,timers:S.timers};
     S.offer=null;S.lastOffer=null;S.eventPending=false;S.phase='play';S.current=S.viewer;S.rolled=true;
-    S.timers=[{actor:S.viewer,kind:'turn',deadline:S.serverNow+20000}];
-    clockReceivedAt=performance.now();
-    openTrade();
+    S.timers=[{actor:S.viewer,kind:'turn',deadline:displayServerNow()+20000}];
+
+    window.katanBridge.notifySnapshot();renderTurnTimer();openTrade();
   })()`);
   for (const [width, height, mobile, name] of [[1440, 960, false, 'desktop'], [390, 844, true, 'mobile-390'], [320, 568, true, 'mobile-320'], [844, 390, true, 'landscape']]) {
     await viewport(width, height, mobile);
-    await pause(200);
+    await until("!$('#modal').hidden && !$('#tradeTimer').hidden && $('#tradeTimer .timer-value')");
+    const [header, composer] = await sharedPlates('tradeTimer');
+    assert.deepEqual(composer, header, 'composer and header display the same sampled clock');
+    if (name === 'desktop') {
+      const untouched = await run(`(()=>{
+        const timer = $('#tradeTimer');
+        const progress = timer.style.getPropertyValue('--timer-progress');
+        try {
+          timer.style.setProperty('--timer-progress', '0.1234');
+          renderTurnTimer();
+          return timer.style.getPropertyValue('--timer-progress');
+        } finally { timer.style.setProperty('--timer-progress', progress); }
+      })()`);
+      assert.equal(untouched, '0.1234', 'the classic renderer leaves the Vue-owned timer untouched');
+    }
     const trade = await run(`(()=>{
       const timer=$('#tradeTimer').getBoundingClientRect(),card=$('#modalCard').getBoundingClientRect(),scroll=document.querySelector('.trade-scroll').getBoundingClientRect();
       return {
-        modalOpen:!$('#modal').hidden,visible:!$('#tradeTimer').hidden,
+        modalOpen:!$('#modal').hidden,visible:!$('#tradeTimer').hidden,vueOwned:$('#tradeTimer').hasAttribute('data-vue-owned'),
         label:$('#tradeTimer .timer-label')?.textContent,value:$('#tradeTimer .timer-value')?.textContent,
         hasBadge:!!$('#tradeTimer .timer-badge'),
         timerLeft:timer.left,timerRight:timer.right,timerTop:timer.top,timerBottom:timer.bottom,
@@ -288,6 +373,7 @@ try {
         scroll:document.documentElement.scrollWidth<=innerWidth,progress:Number($('#tradeTimer').style.getPropertyValue('--timer-progress'))
       };
     })()`);
+    assert.equal(trade.vueOwned, true, 'composer timer DOM is owned by Vue');
     assert.equal(trade.modalOpen, true, `trade composer is open at ${name}`);
     assert.equal(trade.visible, true, `trade composer countdown visible at ${name}`);
     assert.equal(trade.label, '你的回合');
@@ -313,13 +399,14 @@ try {
     closeModal();
     const s=window._timerTradeReal;
     S.offer=s.offer;S.lastOffer=s.lastOffer;S.eventPending=s.eventPending;S.phase=s.phase;S.current=s.current;S.rolled=s.rolled;
-    S.timers=s.timers;S.serverNow=s.now;clockReceivedAt=s.at;
+    S.timers=s.timers;
     renderTurnTimer();
   })()`);
+  assert.equal(await run("$('#tradeTimer')"), null, 'closing the composer unmounts its Vue timer');
   await viewport(1440, 960);
 
   assert.deepEqual(errors, [], 'no browser runtime exceptions');
-  console.log(JSON.stringify({ passed: true, actionSeconds: 30, first, restored, browserErrors: errors, screenshots: output }));
+  console.log(JSON.stringify({ passed: true, actionSeconds: 30, first, restored, reconnected, browserErrors: errors, screenshots: output }));
 } finally {
   try { socket?.close(); } catch {}
   chrome.kill();

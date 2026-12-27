@@ -1873,6 +1873,12 @@ footer#actionbar {
   padding:20px;
 }
 
+/* T1: the Vue dialog host is a plain flex child of #modal; it must not create
+   an extra box, so the Vue card sits exactly like the legacy card. */
+#vueModalHost {
+  display:contents;
+}
+
 .modal-card {
   background:var(--panel);
   border:1px solid #e5e8d9;
@@ -1884,6 +1890,10 @@ footer#actionbar {
   box-shadow:0 28px 90px #103b3a35;
   outline:0;
   position:relative;
+}
+
+.modal-card[hidden],.modal-card[data-v-show="false"] {
+  display:none !important;
 }
 
 .modal-card h3 {

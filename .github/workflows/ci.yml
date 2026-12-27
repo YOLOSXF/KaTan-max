@@ -34,6 +34,10 @@ jobs:
         run: npm run test:ui
       - name: Run action timer browser regression
         run: npm run test:timer-ui
+      - name: Run interaction browser regression
+        env:
+          UI_CHROME_STARTUP_TIMEOUT_MS: 45000
+        run: npm run test:interaction-ui
       - name: Build single executable
         run: npm run build
       - name: Smoke test single executable
