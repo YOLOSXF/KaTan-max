@@ -1,0 +1,2401 @@
+{
+  "id": "00000004-0000-4000-8000-000000000000",
+  "settings": {
+    "mapSize": "small",
+    "targetVP": 10,
+    "startBonus": "none",
+    "actionSeconds": 30
+  },
+  "phase": "over",
+  "turn": 46,
+  "winner": 0,
+  "result": {
+    "winner": 0,
+    "ranking": [
+      {
+        "player": 0,
+        "vp": 10,
+        "breakdown": {
+          "buildings": 8,
+          "longestRoad": 2,
+          "largestArmy": 0,
+          "victoryPointCards": 0
+        },
+        "stats": {
+          "cities": 4,
+          "settlements": 0,
+          "roads": 11,
+          "longestRoadLength": 5,
+          "knightsPlayed": 0,
+          "robberMoves": 0
+        },
+        "rank": 1
+      },
+      {
+        "player": 1,
+        "vp": 2,
+        "breakdown": {
+          "buildings": 2,
+          "longestRoad": 0,
+          "largestArmy": 0,
+          "victoryPointCards": 0
+        },
+        "stats": {
+          "cities": 0,
+          "settlements": 2,
+          "roads": 2,
+          "longestRoadLength": 1,
+          "knightsPlayed": 0,
+          "robberMoves": 0
+        },
+        "rank": 2
+      },
+      {
+        "player": 2,
+        "vp": 2,
+        "breakdown": {
+          "buildings": 2,
+          "longestRoad": 0,
+          "largestArmy": 0,
+          "victoryPointCards": 0
+        },
+        "stats": {
+          "cities": 0,
+          "settlements": 2,
+          "roads": 2,
+          "longestRoadLength": 1,
+          "knightsPlayed": 0,
+          "robberMoves": 0
+        },
+        "rank": 2
+      }
+    ]
+  },
+  "startedAt": 1767225600000,
+  "endedAt": 1767225723500,
+  "serverNow": 1767225723500,
+  "timers": [],
+  "bank": {
+    "wood": 29,
+    "brick": 29,
+    "sheep": 29,
+    "wheat": 25,
+    "ore": 17
+  },
+  "devPlayed": false,
+  "map": {
+    "hexes": [
+      {
+        "id": "h0",
+        "q": -2,
+        "r": 0,
+        "x": -3.4641016151377544,
+        "y": 0,
+        "resource": "wood",
+        "number": 10
+      },
+      {
+        "id": "h1",
+        "q": -2,
+        "r": 1,
+        "x": -2.598076211353316,
+        "y": 1.5,
+        "resource": "wheat",
+        "number": 8
+      },
+      {
+        "id": "h2",
+        "q": -2,
+        "r": 2,
+        "x": -1.7320508075688772,
+        "y": 3,
+        "resource": "desert",
+        "number": null
+      },
+      {
+        "id": "h3",
+        "q": -1,
+        "r": -1,
+        "x": -2.598076211353316,
+        "y": -1.5,
+        "resource": "ore",
+        "number": 6
+      },
+      {
+        "id": "h4",
+        "q": -1,
+        "r": 0,
+        "x": -1.7320508075688772,
+        "y": 0,
+        "resource": "wheat",
+        "number": 12
+      },
+      {
+        "id": "h5",
+        "q": -1,
+        "r": 1,
+        "x": -0.8660254037844386,
+        "y": 1.5,
+        "resource": "sheep",
+        "number": 10
+      },
+      {
+        "id": "h6",
+        "q": -1,
+        "r": 2,
+        "x": 0,
+        "y": 3,
+        "resource": "wood",
+        "number": 5
+      },
+      {
+        "id": "h7",
+        "q": 0,
+        "r": -2,
+        "x": -1.7320508075688772,
+        "y": -3,
+        "resource": "sheep",
+        "number": 4
+      },
+      {
+        "id": "h8",
+        "q": 0,
+        "r": -1,
+        "x": -0.8660254037844386,
+        "y": -1.5,
+        "resource": "brick",
+        "number": 3
+      },
+      {
+        "id": "h9",
+        "q": 0,
+        "r": 0,
+        "x": 0,
+        "y": 0,
+        "resource": "wheat",
+        "number": 9
+      },
+      {
+        "id": "h10",
+        "q": 0,
+        "r": 1,
+        "x": 0.8660254037844386,
+        "y": 1.5,
+        "resource": "wood",
+        "number": 4
+      },
+      {
+        "id": "h11",
+        "q": 0,
+        "r": 2,
+        "x": 1.7320508075688772,
+        "y": 3,
+        "resource": "wood",
+        "number": 11
+      },
+      {
+        "id": "h12",
+        "q": 1,
+        "r": -2,
+        "x": 0,
+        "y": -3,
+        "resource": "wheat",
+        "number": 9
+      },
+      {
+        "id": "h13",
+        "q": 1,
+        "r": -1,
+        "x": 0.8660254037844386,
+        "y": -1.5,
+        "resource": "brick",
+        "number": 2
+      },
+      {
+        "id": "h14",
+        "q": 1,
+        "r": 0,
+        "x": 1.7320508075688772,
+        "y": 0,
+        "resource": "ore",
+        "number": 3
+      },
+      {
+        "id": "h15",
+        "q": 1,
+        "r": 1,
+        "x": 2.598076211353316,
+        "y": 1.5,
+        "resource": "ore",
+        "number": 8
+      },
+      {
+        "id": "h16",
+        "q": 2,
+        "r": -2,
+        "x": 1.7320508075688772,
+        "y": -3,
+        "resource": "sheep",
+        "number": 11
+      },
+      {
+        "id": "h17",
+        "q": 2,
+        "r": -1,
+        "x": 2.598076211353316,
+        "y": -1.5,
+        "resource": "brick",
+        "number": 6
+      },
+      {
+        "id": "h18",
+        "q": 2,
+        "r": 0,
+        "x": 3.4641016151377544,
+        "y": 0,
+        "resource": "sheep",
+        "number": 5
+      }
+    ],
+    "vertices": [
+      {
+        "id": "v0",
+        "x": -2.5980762113533156,
+        "y": -0.49999999999999994,
+        "port": null,
+        "hexes": [
+          "h0",
+          "h3",
+          "h4"
+        ]
+      },
+      {
+        "id": "v1",
+        "x": -2.5980762113533156,
+        "y": 0.49999999999999994,
+        "port": null,
+        "hexes": [
+          "h0",
+          "h1",
+          "h4"
+        ]
+      },
+      {
+        "id": "v2",
+        "x": -3.4641016151377544,
+        "y": 1,
+        "port": "3",
+        "hexes": [
+          "h0",
+          "h1"
+        ]
+      },
+      {
+        "id": "v3",
+        "x": -4.330127018922193,
+        "y": 0.49999999999999994,
+        "port": null,
+        "hexes": [
+          "h0"
+        ]
+      },
+      {
+        "id": "v4",
+        "x": -4.330127018922193,
+        "y": -0.5000000000000001,
+        "port": null,
+        "hexes": [
+          "h0"
+        ]
+      },
+      {
+        "id": "v5",
+        "x": -3.4641016151377544,
+        "y": -1,
+        "port": "2:wheat",
+        "hexes": [
+          "h0",
+          "h3"
+        ]
+      },
+      {
+        "id": "v6",
+        "x": -1.7320508075688772,
+        "y": 1,
+        "port": null,
+        "hexes": [
+          "h1",
+          "h4",
+          "h5"
+        ]
+      },
+      {
+        "id": "v7",
+        "x": -1.7320508075688772,
+        "y": 2,
+        "port": null,
+        "hexes": [
+          "h1",
+          "h2",
+          "h5"
+        ]
+      },
+      {
+        "id": "v8",
+        "x": -2.598076211353316,
+        "y": 2.5,
+        "port": null,
+        "hexes": [
+          "h1",
+          "h2"
+        ]
+      },
+      {
+        "id": "v9",
+        "x": -3.464101615137755,
+        "y": 2,
+        "port": "3",
+        "hexes": [
+          "h1"
+        ]
+      },
+      {
+        "id": "v10",
+        "x": -0.8660254037844385,
+        "y": 2.5,
+        "port": null,
+        "hexes": [
+          "h2",
+          "h5",
+          "h6"
+        ]
+      },
+      {
+        "id": "v11",
+        "x": -0.8660254037844385,
+        "y": 3.5,
+        "port": null,
+        "hexes": [
+          "h2",
+          "h6"
+        ]
+      },
+      {
+        "id": "v12",
+        "x": -1.7320508075688772,
+        "y": 4,
+        "port": "2:ore",
+        "hexes": [
+          "h2"
+        ]
+      },
+      {
+        "id": "v13",
+        "x": -2.598076211353316,
+        "y": 3.5,
+        "port": "2:ore",
+        "hexes": [
+          "h2"
+        ]
+      },
+      {
+        "id": "v14",
+        "x": -1.7320508075688772,
+        "y": -2,
+        "port": null,
+        "hexes": [
+          "h3",
+          "h7",
+          "h8"
+        ]
+      },
+      {
+        "id": "v15",
+        "x": -1.7320508075688772,
+        "y": -1,
+        "port": null,
+        "hexes": [
+          "h3",
+          "h4",
+          "h8"
+        ]
+      },
+      {
+        "id": "v16",
+        "x": -3.4641016151377544,
+        "y": -2,
+        "port": "2:wheat",
+        "hexes": [
+          "h3"
+        ]
+      },
+      {
+        "id": "v17",
+        "x": -2.598076211353316,
+        "y": -2.5,
+        "port": null,
+        "hexes": [
+          "h3",
+          "h7"
+        ]
+      },
+      {
+        "id": "v18",
+        "x": -0.8660254037844385,
+        "y": -0.49999999999999994,
+        "port": null,
+        "hexes": [
+          "h4",
+          "h8",
+          "h9"
+        ]
+      },
+      {
+        "id": "v19",
+        "x": -0.8660254037844385,
+        "y": 0.49999999999999994,
+        "port": null,
+        "hexes": [
+          "h4",
+          "h5",
+          "h9"
+        ]
+      },
+      {
+        "id": "v20",
+        "x": 1.1102230246251565e-16,
+        "y": 1,
+        "port": null,
+        "hexes": [
+          "h5",
+          "h9",
+          "h10"
+        ]
+      },
+      {
+        "id": "v21",
+        "x": 1.1102230246251565e-16,
+        "y": 2,
+        "port": null,
+        "hexes": [
+          "h5",
+          "h6",
+          "h10"
+        ]
+      },
+      {
+        "id": "v22",
+        "x": 0.8660254037844387,
+        "y": 2.5,
+        "port": null,
+        "hexes": [
+          "h6",
+          "h10",
+          "h11"
+        ]
+      },
+      {
+        "id": "v23",
+        "x": 0.8660254037844387,
+        "y": 3.5,
+        "port": "2:wood",
+        "hexes": [
+          "h6",
+          "h11"
+        ]
+      },
+      {
+        "id": "v24",
+        "x": 6.123233995736766e-17,
+        "y": 4,
+        "port": "2:wood",
+        "hexes": [
+          "h6"
+        ]
+      },
+      {
+        "id": "v25",
+        "x": -0.8660254037844385,
+        "y": -3.5,
+        "port": null,
+        "hexes": [
+          "h7",
+          "h12"
+        ]
+      },
+      {
+        "id": "v26",
+        "x": -0.8660254037844385,
+        "y": -2.5,
+        "port": null,
+        "hexes": [
+          "h7",
+          "h8",
+          "h12"
+        ]
+      },
+      {
+        "id": "v27",
+        "x": -2.598076211353316,
+        "y": -3.5,
+        "port": "2:brick",
+        "hexes": [
+          "h7"
+        ]
+      },
+      {
+        "id": "v28",
+        "x": -1.7320508075688774,
+        "y": -4,
+        "port": "2:brick",
+        "hexes": [
+          "h7"
+        ]
+      },
+      {
+        "id": "v29",
+        "x": 1.1102230246251565e-16,
+        "y": -2,
+        "port": null,
+        "hexes": [
+          "h8",
+          "h12",
+          "h13"
+        ]
+      },
+      {
+        "id": "v30",
+        "x": 1.1102230246251565e-16,
+        "y": -1,
+        "port": null,
+        "hexes": [
+          "h8",
+          "h9",
+          "h13"
+        ]
+      },
+      {
+        "id": "v31",
+        "x": 0.8660254037844387,
+        "y": -0.49999999999999994,
+        "port": null,
+        "hexes": [
+          "h9",
+          "h13",
+          "h14"
+        ]
+      },
+      {
+        "id": "v32",
+        "x": 0.8660254037844387,
+        "y": 0.49999999999999994,
+        "port": null,
+        "hexes": [
+          "h9",
+          "h10",
+          "h14"
+        ]
+      },
+      {
+        "id": "v33",
+        "x": 1.7320508075688772,
+        "y": 1,
+        "port": null,
+        "hexes": [
+          "h10",
+          "h14",
+          "h15"
+        ]
+      },
+      {
+        "id": "v34",
+        "x": 1.7320508075688772,
+        "y": 2,
+        "port": null,
+        "hexes": [
+          "h10",
+          "h11",
+          "h15"
+        ]
+      },
+      {
+        "id": "v35",
+        "x": 2.598076211353316,
+        "y": 2.5,
+        "port": "2:sheep",
+        "hexes": [
+          "h11",
+          "h15"
+        ]
+      },
+      {
+        "id": "v36",
+        "x": 2.598076211353316,
+        "y": 3.5,
+        "port": null,
+        "hexes": [
+          "h11"
+        ]
+      },
+      {
+        "id": "v37",
+        "x": 1.7320508075688772,
+        "y": 4,
+        "port": null,
+        "hexes": [
+          "h11"
+        ]
+      },
+      {
+        "id": "v38",
+        "x": 0.8660254037844387,
+        "y": -3.5,
+        "port": "3",
+        "hexes": [
+          "h12",
+          "h16"
+        ]
+      },
+      {
+        "id": "v39",
+        "x": 0.8660254037844387,
+        "y": -2.5,
+        "port": null,
+        "hexes": [
+          "h12",
+          "h13",
+          "h16"
+        ]
+      },
+      {
+        "id": "v40",
+        "x": -1.8369701987210297e-16,
+        "y": -4,
+        "port": "3",
+        "hexes": [
+          "h12"
+        ]
+      },
+      {
+        "id": "v41",
+        "x": 1.7320508075688772,
+        "y": -2,
+        "port": null,
+        "hexes": [
+          "h13",
+          "h16",
+          "h17"
+        ]
+      },
+      {
+        "id": "v42",
+        "x": 1.7320508075688772,
+        "y": -1,
+        "port": null,
+        "hexes": [
+          "h13",
+          "h14",
+          "h17"
+        ]
+      },
+      {
+        "id": "v43",
+        "x": 2.598076211353316,
+        "y": -0.49999999999999994,
+        "port": null,
+        "hexes": [
+          "h14",
+          "h17",
+          "h18"
+        ]
+      },
+      {
+        "id": "v44",
+        "x": 2.598076211353316,
+        "y": 0.49999999999999994,
+        "port": null,
+        "hexes": [
+          "h14",
+          "h15",
+          "h18"
+        ]
+      },
+      {
+        "id": "v45",
+        "x": 3.464101615137755,
+        "y": 1,
+        "port": null,
+        "hexes": [
+          "h15",
+          "h18"
+        ]
+      },
+      {
+        "id": "v46",
+        "x": 3.464101615137755,
+        "y": 2,
+        "port": "2:sheep",
+        "hexes": [
+          "h15"
+        ]
+      },
+      {
+        "id": "v47",
+        "x": 2.598076211353316,
+        "y": -3.5,
+        "port": null,
+        "hexes": [
+          "h16"
+        ]
+      },
+      {
+        "id": "v48",
+        "x": 2.598076211353316,
+        "y": -2.5,
+        "port": "3",
+        "hexes": [
+          "h16",
+          "h17"
+        ]
+      },
+      {
+        "id": "v49",
+        "x": 1.732050807568877,
+        "y": -4,
+        "port": null,
+        "hexes": [
+          "h16"
+        ]
+      },
+      {
+        "id": "v50",
+        "x": 3.464101615137755,
+        "y": -2,
+        "port": "3",
+        "hexes": [
+          "h17"
+        ]
+      },
+      {
+        "id": "v51",
+        "x": 3.464101615137755,
+        "y": -1,
+        "port": null,
+        "hexes": [
+          "h17",
+          "h18"
+        ]
+      },
+      {
+        "id": "v52",
+        "x": 4.330127018922193,
+        "y": -0.49999999999999994,
+        "port": "3",
+        "hexes": [
+          "h18"
+        ]
+      },
+      {
+        "id": "v53",
+        "x": 4.330127018922193,
+        "y": 0.49999999999999994,
+        "port": "3",
+        "hexes": [
+          "h18"
+        ]
+      }
+    ],
+    "edges": [
+      {
+        "id": "e0",
+        "a": "v0",
+        "b": "v1",
+        "owner": "00000001"
+      },
+      {
+        "id": "e1",
+        "a": "v1",
+        "b": "v2",
+        "owner": "00000002"
+      },
+      {
+        "id": "e2",
+        "a": "v2",
+        "b": "v3",
+        "owner": null
+      },
+      {
+        "id": "e3",
+        "a": "v3",
+        "b": "v4",
+        "owner": "00000003"
+      },
+      {
+        "id": "e4",
+        "a": "v4",
+        "b": "v5",
+        "owner": "00000001"
+      },
+      {
+        "id": "e5",
+        "a": "v5",
+        "b": "v0",
+        "owner": "00000001"
+      },
+      {
+        "id": "e6",
+        "a": "v6",
+        "b": "v7",
+        "owner": "00000003"
+      },
+      {
+        "id": "e7",
+        "a": "v7",
+        "b": "v8",
+        "owner": "00000002"
+      },
+      {
+        "id": "e8",
+        "a": "v8",
+        "b": "v9",
+        "owner": null
+      },
+      {
+        "id": "e9",
+        "a": "v9",
+        "b": "v2",
+        "owner": null
+      },
+      {
+        "id": "e10",
+        "a": "v1",
+        "b": "v6",
+        "owner": "00000001"
+      },
+      {
+        "id": "e11",
+        "a": "v10",
+        "b": "v11",
+        "owner": "00000001"
+      },
+      {
+        "id": "e12",
+        "a": "v11",
+        "b": "v12",
+        "owner": "00000001"
+      },
+      {
+        "id": "e13",
+        "a": "v12",
+        "b": "v13",
+        "owner": "00000001"
+      },
+      {
+        "id": "e14",
+        "a": "v13",
+        "b": "v8",
+        "owner": "00000001"
+      },
+      {
+        "id": "e15",
+        "a": "v7",
+        "b": "v10",
+        "owner": "00000001"
+      },
+      {
+        "id": "e16",
+        "a": "v14",
+        "b": "v15",
+        "owner": "00000001"
+      },
+      {
+        "id": "e17",
+        "a": "v15",
+        "b": "v0",
+        "owner": "00000001"
+      },
+      {
+        "id": "e18",
+        "a": "v5",
+        "b": "v16",
+        "owner": null
+      },
+      {
+        "id": "e19",
+        "a": "v16",
+        "b": "v17",
+        "owner": null
+      },
+      {
+        "id": "e20",
+        "a": "v17",
+        "b": "v14",
+        "owner": null
+      },
+      {
+        "id": "e21",
+        "a": "v18",
+        "b": "v19",
+        "owner": null
+      },
+      {
+        "id": "e22",
+        "a": "v19",
+        "b": "v6",
+        "owner": null
+      },
+      {
+        "id": "e23",
+        "a": "v15",
+        "b": "v18",
+        "owner": null
+      },
+      {
+        "id": "e24",
+        "a": "v20",
+        "b": "v21",
+        "owner": null
+      },
+      {
+        "id": "e25",
+        "a": "v21",
+        "b": "v10",
+        "owner": null
+      },
+      {
+        "id": "e26",
+        "a": "v19",
+        "b": "v20",
+        "owner": null
+      },
+      {
+        "id": "e27",
+        "a": "v22",
+        "b": "v23",
+        "owner": null
+      },
+      {
+        "id": "e28",
+        "a": "v23",
+        "b": "v24",
+        "owner": null
+      },
+      {
+        "id": "e29",
+        "a": "v24",
+        "b": "v11",
+        "owner": null
+      },
+      {
+        "id": "e30",
+        "a": "v21",
+        "b": "v22",
+        "owner": null
+      },
+      {
+        "id": "e31",
+        "a": "v25",
+        "b": "v26",
+        "owner": null
+      },
+      {
+        "id": "e32",
+        "a": "v26",
+        "b": "v14",
+        "owner": null
+      },
+      {
+        "id": "e33",
+        "a": "v17",
+        "b": "v27",
+        "owner": null
+      },
+      {
+        "id": "e34",
+        "a": "v27",
+        "b": "v28",
+        "owner": null
+      },
+      {
+        "id": "e35",
+        "a": "v28",
+        "b": "v25",
+        "owner": null
+      },
+      {
+        "id": "e36",
+        "a": "v29",
+        "b": "v30",
+        "owner": null
+      },
+      {
+        "id": "e37",
+        "a": "v30",
+        "b": "v18",
+        "owner": null
+      },
+      {
+        "id": "e38",
+        "a": "v26",
+        "b": "v29",
+        "owner": null
+      },
+      {
+        "id": "e39",
+        "a": "v31",
+        "b": "v32",
+        "owner": null
+      },
+      {
+        "id": "e40",
+        "a": "v32",
+        "b": "v20",
+        "owner": null
+      },
+      {
+        "id": "e41",
+        "a": "v30",
+        "b": "v31",
+        "owner": null
+      },
+      {
+        "id": "e42",
+        "a": "v33",
+        "b": "v34",
+        "owner": null
+      },
+      {
+        "id": "e43",
+        "a": "v34",
+        "b": "v22",
+        "owner": null
+      },
+      {
+        "id": "e44",
+        "a": "v32",
+        "b": "v33",
+        "owner": null
+      },
+      {
+        "id": "e45",
+        "a": "v35",
+        "b": "v36",
+        "owner": null
+      },
+      {
+        "id": "e46",
+        "a": "v36",
+        "b": "v37",
+        "owner": null
+      },
+      {
+        "id": "e47",
+        "a": "v37",
+        "b": "v23",
+        "owner": null
+      },
+      {
+        "id": "e48",
+        "a": "v34",
+        "b": "v35",
+        "owner": null
+      },
+      {
+        "id": "e49",
+        "a": "v38",
+        "b": "v39",
+        "owner": null
+      },
+      {
+        "id": "e50",
+        "a": "v39",
+        "b": "v29",
+        "owner": null
+      },
+      {
+        "id": "e51",
+        "a": "v25",
+        "b": "v40",
+        "owner": null
+      },
+      {
+        "id": "e52",
+        "a": "v40",
+        "b": "v38",
+        "owner": null
+      },
+      {
+        "id": "e53",
+        "a": "v41",
+        "b": "v42",
+        "owner": null
+      },
+      {
+        "id": "e54",
+        "a": "v42",
+        "b": "v31",
+        "owner": null
+      },
+      {
+        "id": "e55",
+        "a": "v39",
+        "b": "v41",
+        "owner": null
+      },
+      {
+        "id": "e56",
+        "a": "v43",
+        "b": "v44",
+        "owner": null
+      },
+      {
+        "id": "e57",
+        "a": "v44",
+        "b": "v33",
+        "owner": null
+      },
+      {
+        "id": "e58",
+        "a": "v42",
+        "b": "v43",
+        "owner": null
+      },
+      {
+        "id": "e59",
+        "a": "v45",
+        "b": "v46",
+        "owner": null
+      },
+      {
+        "id": "e60",
+        "a": "v46",
+        "b": "v35",
+        "owner": null
+      },
+      {
+        "id": "e61",
+        "a": "v44",
+        "b": "v45",
+        "owner": null
+      },
+      {
+        "id": "e62",
+        "a": "v47",
+        "b": "v48",
+        "owner": null
+      },
+      {
+        "id": "e63",
+        "a": "v48",
+        "b": "v41",
+        "owner": null
+      },
+      {
+        "id": "e64",
+        "a": "v38",
+        "b": "v49",
+        "owner": null
+      },
+      {
+        "id": "e65",
+        "a": "v49",
+        "b": "v47",
+        "owner": null
+      },
+      {
+        "id": "e66",
+        "a": "v50",
+        "b": "v51",
+        "owner": null
+      },
+      {
+        "id": "e67",
+        "a": "v51",
+        "b": "v43",
+        "owner": null
+      },
+      {
+        "id": "e68",
+        "a": "v48",
+        "b": "v50",
+        "owner": null
+      },
+      {
+        "id": "e69",
+        "a": "v52",
+        "b": "v53",
+        "owner": null
+      },
+      {
+        "id": "e70",
+        "a": "v53",
+        "b": "v45",
+        "owner": null
+      },
+      {
+        "id": "e71",
+        "a": "v51",
+        "b": "v52",
+        "owner": null
+      }
+    ],
+    "ports": [
+      {
+        "a": "v40",
+        "b": "v38",
+        "hex": "h12",
+        "x": 0.8660254037844386,
+        "y": -4.5,
+        "type": "3"
+      },
+      {
+        "a": "v27",
+        "b": "v28",
+        "hex": "h7",
+        "x": -2.598076211353316,
+        "y": -4.5,
+        "type": "2:brick"
+      },
+      {
+        "a": "v5",
+        "b": "v16",
+        "hex": "h3",
+        "x": -4.330127018922193,
+        "y": -1.5,
+        "type": "2:wheat"
+      },
+      {
+        "a": "v9",
+        "b": "v2",
+        "hex": "h1",
+        "x": -4.330127018922193,
+        "y": 1.5,
+        "type": "3"
+      },
+      {
+        "a": "v12",
+        "b": "v13",
+        "hex": "h2",
+        "x": -2.598076211353316,
+        "y": 4.5,
+        "type": "2:ore"
+      },
+      {
+        "a": "v23",
+        "b": "v24",
+        "hex": "h6",
+        "x": 0.8660254037844386,
+        "y": 4.5,
+        "type": "2:wood"
+      },
+      {
+        "a": "v46",
+        "b": "v35",
+        "hex": "h15",
+        "x": 3.4641016151377544,
+        "y": 3,
+        "type": "2:sheep"
+      },
+      {
+        "a": "v52",
+        "b": "v53",
+        "hex": "h18",
+        "x": 5.196152422706632,
+        "y": 0,
+        "type": "3"
+      },
+      {
+        "a": "v48",
+        "b": "v50",
+        "hex": "h17",
+        "x": 3.4641016151377544,
+        "y": -3,
+        "type": "3"
+      }
+    ],
+    "robber": "h1"
+  },
+  "players": [
+    {
+      "id": "00000001",
+      "name": "艾拉",
+      "kind": "human",
+      "difficulty": null,
+      "color": "#c05f4f",
+      "total": 7,
+      "res": {
+        "wood": 0,
+        "brick": 0,
+        "sheep": 0,
+        "wheat": 0,
+        "ore": 7
+      },
+      "devCount": 0,
+      "dev": {
+        "knight": 0,
+        "vp": 0,
+        "road": 0,
+        "year": 0,
+        "mono": 0
+      },
+      "knightsPlayed": 0,
+      "robberMoves": 0,
+      "settlements": 0,
+      "cities": 4,
+      "roads": 11,
+      "roadLength": 5,
+      "cityVerts": [
+        "v0",
+        "v10",
+        "v12",
+        "v14"
+      ],
+      "settleVerts": [],
+      "roadEdges": [
+        "e0",
+        "e11",
+        "e5",
+        "e4",
+        "e10",
+        "e12",
+        "e13",
+        "e14",
+        "e15",
+        "e17",
+        "e16"
+      ],
+      "vp": 10,
+      "current": true,
+      "needDiscard": false,
+      "ports": {
+        "wood": 4,
+        "brick": 4,
+        "sheep": 4,
+        "wheat": 4,
+        "ore": 2
+      }
+    },
+    {
+      "id": "00000002",
+      "name": "博恩",
+      "kind": "bot",
+      "difficulty": "medium",
+      "color": "#3f7b9b",
+      "total": 4,
+      "res": null,
+      "devCount": 0,
+      "dev": null,
+      "knightsPlayed": 0,
+      "robberMoves": 0,
+      "settlements": 2,
+      "cities": 0,
+      "roads": 2,
+      "roadLength": 1,
+      "cityVerts": [],
+      "settleVerts": [
+        "v2",
+        "v8"
+      ],
+      "roadEdges": [
+        "e1",
+        "e7"
+      ],
+      "vp": 2,
+      "current": false,
+      "needDiscard": false,
+      "ports": null
+    },
+    {
+      "id": "00000003",
+      "name": "卡珊",
+      "kind": "human",
+      "difficulty": null,
+      "color": "#568361",
+      "total": 5,
+      "res": null,
+      "devCount": 0,
+      "dev": null,
+      "knightsPlayed": 0,
+      "robberMoves": 0,
+      "settlements": 2,
+      "cities": 0,
+      "roads": 2,
+      "roadLength": 1,
+      "cityVerts": [],
+      "settleVerts": [
+        "v4",
+        "v6"
+      ],
+      "roadEdges": [
+        "e3",
+        "e6"
+      ],
+      "vp": 2,
+      "current": false,
+      "needDiscard": false,
+      "ports": null
+    }
+  ],
+  "viewer": 0,
+  "current": 0,
+  "rolled": true,
+  "eventPending": false,
+  "dice": {
+    "a": 4,
+    "b": 3,
+    "when": 1767225721250
+  },
+  "tally": {
+    "3": 1,
+    "4": 4,
+    "5": 5,
+    "6": 10,
+    "7": 8,
+    "8": 5,
+    "9": 7,
+    "10": 3,
+    "12": 3
+  },
+  "deckLeft": 25,
+  "production": {
+    "when": 1767225721250,
+    "roll": 7,
+    "grants": []
+  },
+  "offer": null,
+  "lastOffer": null,
+  "longest": {
+    "holder": 0,
+    "len": 5,
+    "name": "艾拉"
+  },
+  "army": {
+    "holder": null,
+    "count": 0,
+    "name": null
+  },
+  "roadBuildLeft": 0,
+  "discardCount": 0,
+  "robberPending": false,
+  "stealPending": false,
+  "needMoveRobber": false,
+  "stealFrom": [],
+  "log": [
+    {
+      "t": 1767225668750,
+      "seat": null,
+      "color": null,
+      "name": "系统",
+      "text": "▶ 卡珊 的回合",
+      "kind": "event"
+    },
+    {
+      "t": 1767225669750,
+      "seat": 3,
+      "color": "#568361",
+      "name": "卡珊",
+      "text": "掷出 4 + 2 = 6",
+      "kind": "event"
+    },
+    {
+      "t": 1767225669750,
+      "seat": null,
+      "color": null,
+      "name": "系统",
+      "text": "产出：矿石×2",
+      "kind": "event"
+    },
+    {
+      "t": 1767225670750,
+      "seat": null,
+      "color": null,
+      "name": "系统",
+      "text": "▶ 艾拉 的回合",
+      "kind": "event"
+    },
+    {
+      "t": 1767225671750,
+      "seat": 1,
+      "color": "#c05f4f",
+      "name": "艾拉",
+      "text": "掷出 2 + 4 = 6",
+      "kind": "event"
+    },
+    {
+      "t": 1767225671750,
+      "seat": null,
+      "color": null,
+      "name": "系统",
+      "text": "产出：矿石×2",
+      "kind": "event"
+    },
+    {
+      "t": 1767225672750,
+      "seat": 1,
+      "color": "#c05f4f",
+      "name": "艾拉",
+      "text": "村庄升级为城市！",
+      "kind": "event"
+    },
+    {
+      "t": 1767225673750,
+      "seat": null,
+      "color": null,
+      "name": "系统",
+      "text": "▶ 博恩 · 2 号 的回合",
+      "kind": "event"
+    },
+    {
+      "t": 1767225674750,
+      "seat": 2,
+      "color": "#3f7b9b",
+      "name": "博恩",
+      "text": "掷出 1 + 4 = 5",
+      "kind": "event"
+    },
+    {
+      "t": 1767225674750,
+      "seat": null,
+      "color": null,
+      "name": "系统",
+      "text": "产出：木材×2",
+      "kind": "event"
+    },
+    {
+      "t": 1767225675750,
+      "seat": null,
+      "color": null,
+      "name": "系统",
+      "text": "▶ 卡珊 的回合",
+      "kind": "event"
+    },
+    {
+      "t": 1767225676750,
+      "seat": 3,
+      "color": "#568361",
+      "name": "卡珊",
+      "text": "掷出 3 + 1 = 4",
+      "kind": "event"
+    },
+    {
+      "t": 1767225677750,
+      "seat": null,
+      "color": null,
+      "name": "系统",
+      "text": "▶ 艾拉 的回合",
+      "kind": "event"
+    },
+    {
+      "t": 1767225678750,
+      "seat": 1,
+      "color": "#c05f4f",
+      "name": "艾拉",
+      "text": "掷出 2 + 5 = 7，强盗出动！",
+      "kind": "event"
+    },
+    {
+      "t": 1767225679000,
+      "seat": 1,
+      "color": "#c05f4f",
+      "name": "艾拉",
+      "text": "把强盗移到了 木材(10) 上",
+      "kind": "event"
+    },
+    {
+      "t": 1767225679250,
+      "seat": 1,
+      "color": "#c05f4f",
+      "name": "艾拉",
+      "text": "抢走了 博恩 · 2 号 的 1 张资源卡",
+      "kind": "event"
+    },
+    {
+      "t": 1767225680250,
+      "seat": 1,
+      "color": "#c05f4f",
+      "name": "艾拉",
+      "text": "修了一条路",
+      "kind": "event"
+    },
+    {
+      "t": 1767225681250,
+      "seat": null,
+      "color": null,
+      "name": "系统",
+      "text": "▶ 博恩 · 2 号 的回合",
+      "kind": "event"
+    },
+    {
+      "t": 1767225682250,
+      "seat": 2,
+      "color": "#3f7b9b",
+      "name": "博恩",
+      "text": "掷出 4 + 5 = 9",
+      "kind": "event"
+    },
+    {
+      "t": 1767225683250,
+      "seat": null,
+      "color": null,
+      "name": "系统",
+      "text": "▶ 卡珊 的回合",
+      "kind": "event"
+    },
+    {
+      "t": 1767225684250,
+      "seat": 3,
+      "color": "#568361",
+      "name": "卡珊",
+      "text": "掷出 3 + 3 = 6",
+      "kind": "event"
+    },
+    {
+      "t": 1767225684250,
+      "seat": null,
+      "color": null,
+      "name": "系统",
+      "text": "产出：矿石×2",
+      "kind": "event"
+    },
+    {
+      "t": 1767225685250,
+      "seat": null,
+      "color": null,
+      "name": "系统",
+      "text": "▶ 艾拉 的回合",
+      "kind": "event"
+    },
+    {
+      "t": 1767225686250,
+      "seat": 1,
+      "color": "#c05f4f",
+      "name": "艾拉",
+      "text": "掷出 5 + 1 = 6",
+      "kind": "event"
+    },
+    {
+      "t": 1767225686250,
+      "seat": null,
+      "color": null,
+      "name": "系统",
+      "text": "产出：矿石×2",
+      "kind": "event"
+    },
+    {
+      "t": 1767225687250,
+      "seat": 1,
+      "color": "#c05f4f",
+      "name": "艾拉",
+      "text": "修了一条路",
+      "kind": "event"
+    },
+    {
+      "t": 1767225688250,
+      "seat": null,
+      "color": null,
+      "name": "系统",
+      "text": "▶ 博恩 · 2 号 的回合",
+      "kind": "event"
+    },
+    {
+      "t": 1767225689250,
+      "seat": 2,
+      "color": "#3f7b9b",
+      "name": "博恩",
+      "text": "掷出 5 + 5 = 10",
+      "kind": "event"
+    },
+    {
+      "t": 1767225689250,
+      "seat": null,
+      "color": null,
+      "name": "系统",
+      "text": "产出：羊毛×3",
+      "kind": "event"
+    },
+    {
+      "t": 1767225690250,
+      "seat": null,
+      "color": null,
+      "name": "系统",
+      "text": "▶ 卡珊 的回合",
+      "kind": "event"
+    },
+    {
+      "t": 1767225691250,
+      "seat": 3,
+      "color": "#568361",
+      "name": "卡珊",
+      "text": "掷出 4 + 5 = 9",
+      "kind": "event"
+    },
+    {
+      "t": 1767225692250,
+      "seat": null,
+      "color": null,
+      "name": "系统",
+      "text": "▶ 艾拉 的回合",
+      "kind": "event"
+    },
+    {
+      "t": 1767225693250,
+      "seat": 1,
+      "color": "#c05f4f",
+      "name": "艾拉",
+      "text": "掷出 5 + 3 = 8",
+      "kind": "event"
+    },
+    {
+      "t": 1767225693250,
+      "seat": null,
+      "color": null,
+      "name": "系统",
+      "text": "产出：小麦×3",
+      "kind": "event"
+    },
+    {
+      "t": 1767225694250,
+      "seat": 1,
+      "color": "#c05f4f",
+      "name": "艾拉",
+      "text": "修了一条路",
+      "kind": "event"
+    },
+    {
+      "t": 1767225694250,
+      "seat": 1,
+      "color": "#c05f4f",
+      "name": "艾拉",
+      "text": "夺得最长贸易之路（5 条，+2 分）",
+      "kind": "event"
+    },
+    {
+      "t": 1767225695250,
+      "seat": null,
+      "color": null,
+      "name": "系统",
+      "text": "▶ 博恩 · 2 号 的回合",
+      "kind": "event"
+    },
+    {
+      "t": 1767225696250,
+      "seat": 2,
+      "color": "#3f7b9b",
+      "name": "博恩",
+      "text": "掷出 3 + 6 = 9",
+      "kind": "event"
+    },
+    {
+      "t": 1767225697250,
+      "seat": null,
+      "color": null,
+      "name": "系统",
+      "text": "▶ 卡珊 的回合",
+      "kind": "event"
+    },
+    {
+      "t": 1767225698250,
+      "seat": 3,
+      "color": "#568361",
+      "name": "卡珊",
+      "text": "掷出 5 + 3 = 8",
+      "kind": "event"
+    },
+    {
+      "t": 1767225698250,
+      "seat": null,
+      "color": null,
+      "name": "系统",
+      "text": "产出：小麦×3",
+      "kind": "event"
+    },
+    {
+      "t": 1767225699250,
+      "seat": null,
+      "color": null,
+      "name": "系统",
+      "text": "▶ 艾拉 的回合",
+      "kind": "event"
+    },
+    {
+      "t": 1767225700250,
+      "seat": 1,
+      "color": "#c05f4f",
+      "name": "艾拉",
+      "text": "掷出 5 + 1 = 6",
+      "kind": "event"
+    },
+    {
+      "t": 1767225700250,
+      "seat": null,
+      "color": null,
+      "name": "系统",
+      "text": "产出：矿石×2",
+      "kind": "event"
+    },
+    {
+      "t": 1767225701250,
+      "seat": 1,
+      "color": "#c05f4f",
+      "name": "艾拉",
+      "text": "修了一条路",
+      "kind": "event"
+    },
+    {
+      "t": 1767225702250,
+      "seat": null,
+      "color": null,
+      "name": "系统",
+      "text": "▶ 博恩 · 2 号 的回合",
+      "kind": "event"
+    },
+    {
+      "t": 1767225703250,
+      "seat": 2,
+      "color": "#3f7b9b",
+      "name": "博恩",
+      "text": "掷出 4 + 2 = 6",
+      "kind": "event"
+    },
+    {
+      "t": 1767225703250,
+      "seat": null,
+      "color": null,
+      "name": "系统",
+      "text": "产出：矿石×2",
+      "kind": "event"
+    },
+    {
+      "t": 1767225704250,
+      "seat": null,
+      "color": null,
+      "name": "系统",
+      "text": "▶ 卡珊 的回合",
+      "kind": "event"
+    },
+    {
+      "t": 1767225705250,
+      "seat": 3,
+      "color": "#568361",
+      "name": "卡珊",
+      "text": "掷出 1 + 5 = 6",
+      "kind": "event"
+    },
+    {
+      "t": 1767225705250,
+      "seat": null,
+      "color": null,
+      "name": "系统",
+      "text": "产出：矿石×2",
+      "kind": "event"
+    },
+    {
+      "t": 1767225706250,
+      "seat": null,
+      "color": null,
+      "name": "系统",
+      "text": "▶ 艾拉 的回合",
+      "kind": "event"
+    },
+    {
+      "t": 1767225707250,
+      "seat": 1,
+      "color": "#c05f4f",
+      "name": "艾拉",
+      "text": "掷出 2 + 3 = 5",
+      "kind": "event"
+    },
+    {
+      "t": 1767225707250,
+      "seat": null,
+      "color": null,
+      "name": "系统",
+      "text": "产出：木材×2",
+      "kind": "event"
+    },
+    {
+      "t": 1767225708250,
+      "seat": 1,
+      "color": "#c05f4f",
+      "name": "艾拉",
+      "text": "修了一条路",
+      "kind": "event"
+    },
+    {
+      "t": 1767225709250,
+      "seat": null,
+      "color": null,
+      "name": "系统",
+      "text": "▶ 博恩 · 2 号 的回合",
+      "kind": "event"
+    },
+    {
+      "t": 1767225710250,
+      "seat": 2,
+      "color": "#3f7b9b",
+      "name": "博恩",
+      "text": "掷出 6 + 6 = 12",
+      "kind": "event"
+    },
+    {
+      "t": 1767225710250,
+      "seat": null,
+      "color": null,
+      "name": "系统",
+      "text": "产出：小麦×3",
+      "kind": "event"
+    },
+    {
+      "t": 1767225711250,
+      "seat": null,
+      "color": null,
+      "name": "系统",
+      "text": "▶ 卡珊 的回合",
+      "kind": "event"
+    },
+    {
+      "t": 1767225712250,
+      "seat": 3,
+      "color": "#568361",
+      "name": "卡珊",
+      "text": "掷出 3 + 2 = 5",
+      "kind": "event"
+    },
+    {
+      "t": 1767225712250,
+      "seat": null,
+      "color": null,
+      "name": "系统",
+      "text": "产出：木材×2",
+      "kind": "event"
+    },
+    {
+      "t": 1767225713250,
+      "seat": null,
+      "color": null,
+      "name": "系统",
+      "text": "▶ 艾拉 的回合",
+      "kind": "event"
+    },
+    {
+      "t": 1767225714250,
+      "seat": 1,
+      "color": "#c05f4f",
+      "name": "艾拉",
+      "text": "掷出 2 + 4 = 6",
+      "kind": "event"
+    },
+    {
+      "t": 1767225714250,
+      "seat": null,
+      "color": null,
+      "name": "系统",
+      "text": "产出：矿石×2",
+      "kind": "event"
+    },
+    {
+      "t": 1767225715250,
+      "seat": 1,
+      "color": "#c05f4f",
+      "name": "艾拉",
+      "text": "建成了新村庄",
+      "kind": "event"
+    },
+    {
+      "t": 1767225716250,
+      "seat": null,
+      "color": null,
+      "name": "系统",
+      "text": "▶ 博恩 · 2 号 的回合",
+      "kind": "event"
+    },
+    {
+      "t": 1767225717250,
+      "seat": 2,
+      "color": "#3f7b9b",
+      "name": "博恩",
+      "text": "掷出 6 + 3 = 9",
+      "kind": "event"
+    },
+    {
+      "t": 1767225718250,
+      "seat": null,
+      "color": null,
+      "name": "系统",
+      "text": "▶ 卡珊 的回合",
+      "kind": "event"
+    },
+    {
+      "t": 1767225719250,
+      "seat": 3,
+      "color": "#568361",
+      "name": "卡珊",
+      "text": "掷出 3 + 1 = 4",
+      "kind": "event"
+    },
+    {
+      "t": 1767225719250,
+      "seat": null,
+      "color": null,
+      "name": "系统",
+      "text": "产出：羊毛×1",
+      "kind": "event"
+    },
+    {
+      "t": 1767225720250,
+      "seat": null,
+      "color": null,
+      "name": "系统",
+      "text": "▶ 艾拉 的回合",
+      "kind": "event"
+    },
+    {
+      "t": 1767225721250,
+      "seat": 1,
+      "color": "#c05f4f",
+      "name": "艾拉",
+      "text": "掷出 4 + 3 = 7，强盗出动！",
+      "kind": "event"
+    },
+    {
+      "t": 1767225721250,
+      "seat": null,
+      "color": null,
+      "name": "系统",
+      "text": "艾拉、博恩 · 2 号、卡珊 手牌超过 7 张，需弃掉一半",
+      "kind": "event"
+    },
+    {
+      "t": 1767225721500,
+      "seat": 1,
+      "color": "#c05f4f",
+      "name": "艾拉",
+      "text": "弃掉了 10 张手牌",
+      "kind": "event"
+    },
+    {
+      "t": 1767225721750,
+      "seat": 2,
+      "color": "#3f7b9b",
+      "name": "博恩",
+      "text": "弃掉了 4 张手牌",
+      "kind": "event"
+    },
+    {
+      "t": 1767225722000,
+      "seat": 3,
+      "color": "#568361",
+      "name": "卡珊",
+      "text": "弃掉了 5 张手牌",
+      "kind": "event"
+    },
+    {
+      "t": 1767225722250,
+      "seat": 1,
+      "color": "#c05f4f",
+      "name": "艾拉",
+      "text": "把强盗移到了 小麦(8) 上",
+      "kind": "event"
+    },
+    {
+      "t": 1767225722500,
+      "seat": 1,
+      "color": "#c05f4f",
+      "name": "艾拉",
+      "text": "抢走了 博恩 · 2 号 的 1 张资源卡",
+      "kind": "event"
+    },
+    {
+      "t": 1767225723500,
+      "seat": 1,
+      "color": "#c05f4f",
+      "name": "艾拉",
+      "text": "村庄升级为城市！",
+      "kind": "event"
+    },
+    {
+      "t": 1767225723500,
+      "seat": 1,
+      "color": "#c05f4f",
+      "name": "艾拉",
+      "text": "达到 10 分，赢得本局！",
+      "kind": "event"
+    }
+  ],
+  "history": [
+    {
+      "seq": 111,
+      "turn": 35,
+      "actor": 1,
+      "type": "roll",
+      "data": {
+        "sum": 9
+      }
+    },
+    {
+      "seq": 112,
+      "turn": 35,
+      "actor": 1,
+      "type": "endTurn",
+      "data": {}
+    },
+    {
+      "seq": 113,
+      "turn": 36,
+      "actor": 2,
+      "type": "roll",
+      "data": {
+        "sum": 8
+      }
+    },
+    {
+      "seq": 114,
+      "turn": 36,
+      "actor": 2,
+      "type": "endTurn",
+      "data": {}
+    },
+    {
+      "seq": 115,
+      "turn": 37,
+      "actor": 0,
+      "type": "roll",
+      "data": {
+        "sum": 6
+      }
+    },
+    {
+      "seq": 116,
+      "turn": 37,
+      "actor": 0,
+      "type": "buildRoad",
+      "data": {
+        "edge": "e17"
+      }
+    },
+    {
+      "seq": 117,
+      "turn": 37,
+      "actor": 0,
+      "type": "endTurn",
+      "data": {}
+    },
+    {
+      "seq": 118,
+      "turn": 38,
+      "actor": 1,
+      "type": "roll",
+      "data": {
+        "sum": 6
+      }
+    },
+    {
+      "seq": 119,
+      "turn": 38,
+      "actor": 1,
+      "type": "endTurn",
+      "data": {}
+    },
+    {
+      "seq": 120,
+      "turn": 39,
+      "actor": 2,
+      "type": "roll",
+      "data": {
+        "sum": 6
+      }
+    },
+    {
+      "seq": 121,
+      "turn": 39,
+      "actor": 2,
+      "type": "endTurn",
+      "data": {}
+    },
+    {
+      "seq": 122,
+      "turn": 40,
+      "actor": 0,
+      "type": "roll",
+      "data": {
+        "sum": 5
+      }
+    },
+    {
+      "seq": 123,
+      "turn": 40,
+      "actor": 0,
+      "type": "buildRoad",
+      "data": {
+        "edge": "e16"
+      }
+    },
+    {
+      "seq": 124,
+      "turn": 40,
+      "actor": 0,
+      "type": "endTurn",
+      "data": {}
+    },
+    {
+      "seq": 125,
+      "turn": 41,
+      "actor": 1,
+      "type": "roll",
+      "data": {
+        "sum": 12
+      }
+    },
+    {
+      "seq": 126,
+      "turn": 41,
+      "actor": 1,
+      "type": "endTurn",
+      "data": {}
+    },
+    {
+      "seq": 127,
+      "turn": 42,
+      "actor": 2,
+      "type": "roll",
+      "data": {
+        "sum": 5
+      }
+    },
+    {
+      "seq": 128,
+      "turn": 42,
+      "actor": 2,
+      "type": "endTurn",
+      "data": {}
+    },
+    {
+      "seq": 129,
+      "turn": 43,
+      "actor": 0,
+      "type": "roll",
+      "data": {
+        "sum": 6
+      }
+    },
+    {
+      "seq": 130,
+      "turn": 43,
+      "actor": 0,
+      "type": "buildSettlement",
+      "data": {
+        "vertex": "v14"
+      }
+    },
+    {
+      "seq": 131,
+      "turn": 43,
+      "actor": 0,
+      "type": "endTurn",
+      "data": {}
+    },
+    {
+      "seq": 132,
+      "turn": 44,
+      "actor": 1,
+      "type": "roll",
+      "data": {
+        "sum": 9
+      }
+    },
+    {
+      "seq": 133,
+      "turn": 44,
+      "actor": 1,
+      "type": "endTurn",
+      "data": {}
+    },
+    {
+      "seq": 134,
+      "turn": 45,
+      "actor": 2,
+      "type": "roll",
+      "data": {
+        "sum": 4
+      }
+    },
+    {
+      "seq": 135,
+      "turn": 45,
+      "actor": 2,
+      "type": "endTurn",
+      "data": {}
+    },
+    {
+      "seq": 136,
+      "turn": 46,
+      "actor": 0,
+      "type": "roll",
+      "data": {
+        "sum": 7
+      }
+    },
+    {
+      "seq": 137,
+      "turn": 46,
+      "actor": 0,
+      "type": "discard",
+      "data": {
+        "count": 10
+      }
+    },
+    {
+      "seq": 138,
+      "turn": 46,
+      "actor": 1,
+      "type": "discard",
+      "data": {
+        "count": 4
+      }
+    },
+    {
+      "seq": 139,
+      "turn": 46,
+      "actor": 2,
+      "type": "discard",
+      "data": {
+        "count": 5
+      }
+    },
+    {
+      "seq": 140,
+      "turn": 46,
+      "actor": 0,
+      "type": "moveRobber",
+      "data": {
+        "hex": "h1"
+      }
+    },
+    {
+      "seq": 141,
+      "turn": 46,
+      "actor": 0,
+      "type": "steal",
+      "data": {
+        "from": 1
+      }
+    },
+    {
+      "seq": 142,
+      "turn": 46,
+      "actor": 0,
+      "type": "buildCity",
+      "data": {
+        "vertex": "v14"
+      }
+    }
+  ],
+  "cards": {
+    "knight": 0,
+    "year": 0,
+    "mono": 0,
+    "road": 0,
+    "fresh": []
+  },
+  "legal": null
+}
