@@ -70,8 +70,6 @@ declare global {
       restartFailed(): void
     }
     openResultScreen(): void
-    /** Transitional stats toggle exported by the classic game script until T2. */
-    toggleStats?(): void
   }
 }
 

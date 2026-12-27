@@ -9,6 +9,8 @@ import { observeOffers } from './state/trade'
 import DialogHost from './components/game/dialogs/DialogHost.vue'
 import GameHeader from './components/game/GameHeader.vue'
 import GameDuration from './components/game/GameDuration.vue'
+import GameSidebar from './components/game/GameSidebar.vue'
+import MobileInfoButton from './components/game/MobileInfoButton.vue'
 import { bindDockHover } from './components/game/dockHover'
 import { installSettlementBridge } from './state/settlement'
 import { installDialogBridge, installLegacyBridge } from './bridge/legacy'
@@ -78,6 +80,12 @@ async function start() {
   // #gameDuration). Both mount through the same disposer tracking as the rest.
   mountPanel(GameHeader, 'gameHeader')
   mountPanel(GameDuration, 'boardCaptionHost')
+  // The sidebar heading/badges/bank/stats render into their fixed hosts via
+  // Teleport; #side itself is never a mount target and #playerCards stays
+  // PlayerPanel's independent root. GameSidebar is also the single adapter
+  // for #diceStats.hidden and #game.info-open.
+  mountPanel(GameSidebar, 'sidebarHeadingHost')
+  mountPanel(MobileInfoButton, 'mobileInfoBtnHost')
   mountPanel(PlayerPanel, 'playerCards')
   mountPanel(HandTray, 'handTray')
   mountPanel(SettlementView, 'result')

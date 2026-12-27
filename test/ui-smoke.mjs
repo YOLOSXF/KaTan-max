@@ -610,7 +610,11 @@ try{
   crowded.log=Array.from({length:50},(_,i)=>({name:'系统',text:'布局检查日志 '+i}));
   crowded.log.push({name:'最高 AI',color:crowded.players[1].color,kind:'bot-thought',text:'看过建造位置后，觉得继续修路先等等：现在更需要直接争取分数，于是选择升级城市。'});
   await viewport(1280,720);
-  await run(`S=${JSON.stringify(serialize(crowded,crowded.players[0].id))};render();$('#diceStats').hidden=false;renderStats()`);
+  // T2/H05: statistics open through the real header control (no direct hidden writes).
+  const crowdedState=serialize(crowded,crowded.players[0].id);
+  await run(`S=${JSON.stringify(crowdedState)};render()`);
+  await run("$('#statsBtn').click()");
+  await until("!$('#diceStats').hidden && document.querySelectorAll('#diceStats .srow').length===11");
   // Scroll against the eight-seat layout after Vue has patched the roster.
   await until("$('#playerCards').children.length===8");
   await run(`$('#side').scrollTop=$('#side').scrollHeight;$('#log').scrollTop=$('#log').scrollHeight`);
@@ -638,7 +642,7 @@ try{
   assert.deepEqual(await run("[...document.querySelectorAll('.avatar')].map(e=>e.textContent)"),['1','2','3','4','5','6','7','8'],'player numbers supplement color identity');
   assert.equal(await run("[...document.querySelectorAll('.pcard')].every((card,i)=>[S.players[i].settlements,S.players[i].cities,S.players[i].roadLength,S.players[i].robberMoves].every((n,j)=>card.querySelectorAll('.pcard-metrics strong')[j].textContent===String(n)))"),true,'buildings, connected roads and robber moves are prominent');
   assert.equal(await run("parseFloat(getComputedStyle($('.pcard-metrics strong')).fontSize)>parseFloat(getComputedStyle($('.pcard-details')).fontSize)"),true,'resource hand count is secondary');
-  await viewport(1440,960);await run("$('#diceStats').hidden=true;$('#side').scrollTop=0;render()");await screenshot('players-contrast-desktop');
+  await viewport(1440,960);await run("$('#statsBtn').click();$('#side').scrollTop=0;render()");await until("$('#diceStats').hidden");await screenshot('players-contrast-desktop');
   const nextSeat=await run('(activePlayer()+3)%S.players.length');
   await run(`window.nextAvatar=$('#playerCards [data-player-index="${nextSeat}"] .avatar')`);
   await run(`$('#playerCards').scrollTop=$('#playerCards').scrollHeight;S.current=${nextSeat};render()`);
@@ -656,6 +660,106 @@ try{
   assert.equal(await run("[...$('#playerCards').children].some(card=>card.getAnimations().some(animation=>animation.effect.getKeyframes().some(frame=>String(frame.transform||'').startsWith('translateY('))))"),false,'reduced motion skips travel');
   await call('Emulation.setEmulatedMedia',{features:[]});
   await viewport(390,844,true);await run("$('#mobileInfoBtn').click()");await screenshot('players-contrast-mobile');await run("$('#mobileInfoBtn').click()");
+  // ---- T2: H04 bank/badges, H05 dice statistics, H09 mobile drawer linkage ----
+  // H04: bank edges 0/29, per-resource titles, waiting badges and holder changes.
+  await viewport(1440,960);
+  const bankFixture=structuredClone(crowdedState);
+  bankFixture.bank={wood:0,brick:29,sheep:3,wheat:12,ore:0};
+  bankFixture.longest={holder:null,len:0,name:null};bankFixture.army={holder:null,count:0,name:null};
+  await run(`S=${JSON.stringify(bankFixture)};render()`);
+  await until("document.querySelectorAll('#bankBar>span').length===5");
+  // Vue owns the migrated regions: re-rendering the classic page must not rebuild them.
+  await run("window.__t2BankImg=document.querySelector('#bankBar>span img');window.__t2Badge=document.querySelector('#badgeBar .achievement');window.__t2Goal=$('#gameGoal');render()");
+  assert.equal(await run("document.querySelector('#bankBar>span img')===window.__t2BankImg && document.querySelector('#badgeBar .achievement')===window.__t2Badge && $('#gameGoal')===window.__t2Goal"),true,'classic render() no longer rewrites bank/badge/goal nodes (Vue-owned)');
+  assert.equal(await run("$('#bankBar strong').textContent"),'银行储备  / 每种共 29 张','bank heading keeps the 29-card stock text');
+  assert.deepEqual(await run("[...document.querySelectorAll('#bankBar>span')].map(s=>s.textContent.trim())"),['0','29','3','12','0'],'actual zero stays zero; 29 is not a fallback for it');
+  assert.deepEqual(await run("[...document.querySelectorAll('#bankBar>span')].map(s=>s.title)"),['木材剩余 0 张','砖块剩余 29 张','羊毛剩余 3 张','小麦剩余 12 张','矿石剩余 0 张']);
+  assert.equal(await run("$('#gameGoal').textContent"),`${bankFixture.players.length} 位玩家 · 目标 ${bankFixture.settings.targetVP} 分`,'sidebar goal is Vue-rendered from the snapshot');
+  assert.match(await run("$('#badgeBar').textContent"),/等待 5 段连路/);
+  assert.match(await run("$('#badgeBar').textContent"),/等待 3 张骑士/);
+  const badgeFixture=structuredClone(bankFixture);
+  badgeFixture.longest={holder:1,len:7,name:bankFixture.players[1].name};
+  badgeFixture.army={holder:0,count:3,name:bankFixture.players[0].name};
+  await run(`S=${JSON.stringify(badgeFixture)};render()`);
+  await until(`$('#badgeBar').textContent.includes(${JSON.stringify(bankFixture.players[1].name+' · 7 段')})`);
+  assert.match(await run("$('#badgeBar').textContent"),/最长道路 · \+2/);
+  assert.match(await run("$('#badgeBar').textContent"),/最大骑士团 · \+2/);
+  assert.ok(await run(`$('#badgeBar').textContent.includes(${JSON.stringify(bankFixture.players[0].name)})`),'army holder name comes from the server as-is');
+  // H04: a failed bank resource image falls back to its SVG (per resource).
+  await run("document.querySelector('#bankBar>span img').dispatchEvent(new Event('error'))");
+  await until("document.querySelector('#bankBar>span img').complete && document.querySelector('#bankBar>span img').naturalWidth>0");
+  assert.equal(await run("document.querySelector('#bankBar>span img').getAttribute('src')"),'/assets/wood.svg','failed bank art falls back to the resource SVG');
+  assert.equal(await run("[...document.querySelectorAll('#bankBar>span img')].slice(1).every(i=>i.getAttribute('src').includes('/assets/resources/'))"),true,'other bank icons keep their watercolor art');
+  // Missing bank uses the 29-card default without touching actual zeros elsewhere.
+  const noBank=structuredClone(badgeFixture);delete noBank.bank;
+  await run(`S=${JSON.stringify(noBank)};render()`);
+  await until("[...document.querySelectorAll('#bankBar>span')].every(s=>s.textContent.trim()==='29')");
+  await run(`S=${JSON.stringify(badgeFixture)};render()`);
+  await until("document.querySelector('#bankBar>span').textContent.trim()==='0'");
+  // H05: empty tally has no invalid numbers; {6:1,7:2,8:1} gives 25/50/25 with total 4.
+  const emptyTally=structuredClone(badgeFixture);emptyTally.tally={};
+  await run(`S=${JSON.stringify(emptyTally)};render()`);
+  await run("$('#statsBtn').click()");
+  await until("!$('#diceStats').hidden && document.querySelectorAll('#diceStats .srow').length===11");
+  await run("window.__t2Row=$('#diceStats .srow');render()");
+  assert.equal(await run("$('#diceStats .srow')===window.__t2Row"),true,'classic render() no longer rewrites statistics rows (Vue-owned)');
+  assert.match(await run("$('#diceStats').textContent"),/共 0 次/);
+  assert.equal(await run("[...document.querySelectorAll('#diceStats .srow')].every(r=>r.lastElementChild.textContent==='0.0%'&&!/NaN|Infinity|undefined/.test(r.textContent))"),true,'empty statistics show only valid zeros');
+  assert.equal(await run("[...document.querySelectorAll('#diceStats .smark')].every(m=>parseFloat(m.style.left)>0)"),true,'theoretical marks exist with an empty tally');
+  const marksEmpty=await run("[...document.querySelectorAll('#diceStats .smark')].map(m=>m.style.left)");
+  const distTally=structuredClone(emptyTally);distTally.tally={6:1,7:2,8:1};
+  await run(`S=${JSON.stringify(distTally)};render()`);
+  await until("$('#diceStats').textContent.includes('共 4 次')");
+  const diceRows=await run("[...document.querySelectorAll('#diceStats .srow')].map(r=>({label:r.firstElementChild.textContent,pct:r.lastElementChild.textContent,fill:r.querySelector('.sfill').style.width}))");
+  assert.equal(diceRows.length,11);
+  assert.deepEqual(diceRows.map(r=>r.label),['2','3','4','5','6🔥','7','8🔥','9','10','11','12']);
+  assert.equal(diceRows[4].pct,'25.0%');assert.equal(diceRows[5].pct,'50.0%');assert.equal(diceRows[6].pct,'25.0%');
+  assert.equal(diceRows[0].pct,'0.0%');
+  assert.deepEqual(await run("[...document.querySelectorAll('#diceStats .smark')].map(m=>m.style.left)"),marksEmpty,'the theoretical line is independent of the tally');
+  assert.match(await run("$('#diceStats').textContent"),/白线 = 理论概率/);
+  // Closing keeps receiving state; reopening reads the latest without a manual redraw.
+  await run("$('#statsBtn').click()");await until("$('#diceStats').hidden");
+  const moreTally=structuredClone(distTally);moreTally.tally={7:4};
+  await run(`S=${JSON.stringify(moreTally)};render()`);
+  await run("$('#statsBtn').click()");
+  await until("$('#diceStats').textContent.includes('共 4 次') && [...document.querySelectorAll('#diceStats .srow')][5].lastElementChild.textContent==='100.0%'");
+  assert.equal(await run("[...document.querySelectorAll('#diceStats .srow')][5].querySelector('.sfill').style.width"),'100%','bar width caps at 100%');
+  // A new game resets the statistics view.
+  const freshGame=structuredClone(moreTally);freshGame.id='ui-smoke-t2-fresh';freshGame.tally={};
+  await run(`ws.onmessage({data:JSON.stringify({type:'state',state:${JSON.stringify(freshGame)}})})`);
+  await until("$('#diceStats').textContent.includes('共 0 次')");
+  await run("$('#statsBtn').click()");await until("$('#diceStats').hidden");
+  // H09: mobile stats auto-expands the drawer; closing stats never collapses it.
+  await viewport(390,844,true);
+  assert.equal(await run("$('#game').classList.contains('info-open')"),false);
+  await run("window.__t2Card=$('#playerCards .pcard');window.__t2Canvas=document.querySelector('#board');window.__t2Side=$('#side')");
+  await tapElement('#statsBtn');
+  await until("!$('#diceStats').hidden && $('#game').classList.contains('info-open')");
+  assert.equal(await run("$('#mobileInfoBtn').getAttribute('aria-expanded')"),'true','stats-driven auto-expand syncs aria-expanded with drawer visibility');
+  assert.equal(await run("$('#mobileInfoBtn').textContent"),'收起信息 ×','auto-expand also updates the drawer button label');
+  assert.equal(await run("getComputedStyle($('#side')).pointerEvents"),'auto','expanded drawer is interactive');
+  await tapElement('#statsBtn');
+  await until("$('#diceStats').hidden");
+  assert.equal(await run("$('#game').classList.contains('info-open')"),true,'closing stats does not force the drawer closed');
+  assert.equal(await run("$('#mobileInfoBtn').getAttribute('aria-expanded')"),'true');
+  // The mobile button toggles the drawer; aria-expanded matches visibility.
+  await tapElement('#mobileInfoBtn');
+  await until("!$('#game').classList.contains('info-open')");
+  assert.equal(await run("$('#mobileInfoBtn').getAttribute('aria-expanded')"),'false');
+  assert.equal(await run("$('#mobileInfoBtn').textContent"),'玩家与动态 ↑');
+  assert.equal(await run("getComputedStyle($('#side')).pointerEvents"),'none','collapsed drawer is not interactive');
+  await tapElement('#mobileInfoBtn');
+  await until("$('#game').classList.contains('info-open') && $('#mobileInfoBtn').getAttribute('aria-expanded')==='true'");
+  // Rotate to landscape and back: nodes stay stable, no overflow, controls reachable.
+  await viewport(844,390,true);
+  assert.equal(await run('document.documentElement.scrollWidth<=innerWidth'),true,'landscape rotation has no overflow');
+  await viewport(390,844,true);
+  assert.equal(await run("$('#playerCards .pcard')===window.__t2Card && document.querySelector('#board')===window.__t2Canvas && $('#side')===window.__t2Side"),true,'player card, canvas and sidebar nodes stay stable across toggles and rotation');
+  assert.equal(await run("$('#game').classList.contains('spectating')===false && $('#game').hidden===false && $('#game').inert===false"),true,'drawer toggles never touch spectating/hidden/inert');
+  await tapElement('#mobileInfoBtn');
+  await until("!$('#game').classList.contains('info-open')");
+  await run(`S=${JSON.stringify(crowdedState)};render()`);
+  await viewport(1440,960);
   await call('Page.navigate',{url:origin+'/?ui-smoke=ai-only'});
   await until("location.search==='?ui-smoke=ai-only' && document.readyState==='complete' && typeof $==='function' && !!document.querySelector('[name=createMode]')");
   await run("document.querySelector('[name=createMode][value=\"ai-only\"]').checked=true;$('#createBtn').click()");
