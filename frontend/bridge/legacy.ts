@@ -1,7 +1,9 @@
 import {
   arriveProduction, beginProduction, botProgress, clearBotProgress, clearProduction, displayOwnRes,
-  displayTotal, notifySnapshot, playerColor, room, setConnection, setRoom, setSnapshot, snapshot, turnActionReason, updateBotProgress,
+  displayTotal, notifySnapshot, playerColor, room, setConnection, setRoom, setSnapshot, snapshot, updateBotProgress,
 } from '../state/game'
+import { availability } from '../state/actionAvailability'
+import type { Availability, BarAction } from '../state/actionAvailability'
 import {
   dialogState, dismissDialogsForSettlement, openDialog, releaseSettlementDialogs, requestCloseDialog, resetDialogs, renderForced,
   suspendForced, syncDialogs, topKind, vueDialogOwnsTop,
@@ -174,7 +176,8 @@ export function installLegacyBridge() {
       // pending action (error/disconnect/state) and consume the once-armed roll.
       releaseAction: () => releaseGameAction(),
       takeLocalRoll: () => takeLocalRoll(),
-      actionTimerDisplay, displayServerNow, gameDurationDisplay, turnActionReason,
+      actionTimerDisplay, displayServerNow, gameDurationDisplay,
+      availability: (action: BarAction): Availability => availability(snapshot.value, action),
       beginProduction, arriveProduction, clearProduction, displayTotal, displayOwnRes,
     },
   })

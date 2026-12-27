@@ -2,7 +2,8 @@ import { computed, reactive, watch } from 'vue'
 import { submitGameAction } from '../bridge/actions'
 import type { GameSnapshot, Resource, Resources, TradeOffer } from '../types/game'
 import { dialogState, requiredForced, topKind } from './dialogs'
-import { snapshot, turnActionReason } from './game'
+import { snapshot } from './game'
+import { availability } from './actionAvailability'
 
 import { resourceNames, resources } from './resources'
 export { resourceNames, resources } from './resources'
@@ -58,7 +59,8 @@ export function createTrade() {
     const targets = seats.map(({ seat }) => seat).filter(seat => draft.targets.includes(seat))
     const { bankGive: give, bankWant: want } = draft
     const rate = player?.ports?.[give] ?? 4
-    const blocked = turnActionReason('trade') ||
+    const gate = availability(state, 'trade')
+    const blocked = (gate.enabled ? '' : gate.reason) ||
       (state?.id !== gameId || state?.viewer !== viewer ? '请重新打开发起交易' : '')
     const bankReason = blocked || (give === want ? '请选择两种不同的资源'
       : held[give] < rate ? `资源不足：需要 ${rate} 张${resourceNames[give]}，当前只有 ${held[give]} 张`

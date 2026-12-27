@@ -7,8 +7,13 @@ const HEXC = { wood: '#33513e', brick: '#96523f', sheep: '#6b8a55', wheat: '#b39
 const DEV = { knight: ['骑士', '🛡️'], vp: ['胜利点', '⭐'], road: ['筑路工', '🛤️'], year: ['丰收之年', '🌻'], mono: ['垄断之年', '🏦'] };
 const DICEU = ['', '⚀', '⚁', '⚂', '⚃', '⚄', '⚅'];
 const {
-  playerColor, displayTotal, turnActionReason,
+  playerColor, displayTotal,
 } = window.katanBridge;
+// Always read the latest canonical snapshot through the typed state module.
+function availabilityOf(action) { return window.katanBridge.availability(action); }
+// Transitional classic-script compatibility only: board.js (owned by T7) still
+// calls actionReason for blocked settlement hits; delegate to the one table.
+function actionReason(action) { const result = availabilityOf(action); return result.enabled ? '' : result.reason; }
 const botCatalogReady = window.katanLobby.catalogReady;
 
 const ICON_PATHS = {
@@ -72,26 +77,6 @@ document.addEventListener('pointerdown', e => {
   const field = e.target.closest('.fld,.checkline')?.querySelector(':disabled');
   if (field) toast(field.title || '只有房主可以修改此设置');
 }, true);
-function resourceShortage(cost) {
-  const missing = RES.filter(r => (me()?.res?.[r] || 0) < (cost[r] || 0));
-  return missing.length ? '资源不足：还缺 ' + missing.map(r => `${CN[r]} ${cost[r] - (me()?.res?.[r] || 0)} 张`).join('、') : '';
-}
-function actionReason(action) {
-  const m = me();
-  const reason = turnActionReason(action);
-  if (reason || action === 'roll') return reason;
-  if (action === 'endTurn' && S.offer) return '请先等待交易回复，或取消当前提案';
-  const costs = {road:{wood:1,brick:1},settlement:{wood:1,brick:1,sheep:1,wheat:1},city:{wheat:2,ore:3},buyDev:{sheep:1,wheat:1,ore:1}};
-  if (!costs[action]) return '';
-  const limit = {road:[m.roads,15,'道路'],settlement:[m.settlements,5,'村庄'],city:[m.cities,4,'城市']}[action];
-  if (limit && limit[0] >= limit[1]) return `${limit[2]}已达到 ${limit[1]} 个的上限`;
-  if (action === 'buyDev' && !S.deckLeft) return '发展卡牌堆已空';
-  const missing = action === 'road' && S.roadBuildLeft ? '' : resourceShortage(costs[action]);
-  if (missing) return missing;
-  if (action === 'buyDev') return '';
-  if (S.legal?.[action]?.length) return '';
-  return {road:'没有可连接的空路段；道路不能穿过对手的建筑',settlement:'没有合法交点：需要连接自己的道路，且与其他建筑至少隔一条边',city:'没有可升级的村庄'}[action];
-}
 // Presentation hooks run on either side of the canonical snapshot update.
 function beforeSnapshot(previous, next) {
   const keepProduction = !!(productionFx && previous && previous.id === next.id && previous.viewer === next.viewer
@@ -148,7 +133,7 @@ function send(obj) { return window.katanBridge.send(obj); }
 // at the game layer; the typed gate only notifies an accepted roll.
 function localRollMotion(armed) {
   if (armed !== true) return;
-  if (!actionReason('roll') && !prefersReducedMotion()) startDiceMotion({ local: true, rollMs: DICE_MIN_ROLL_MS });
+  if (availabilityOf('roll').enabled && !prefersReducedMotion()) startDiceMotion({ local: true, rollMs: DICE_MIN_ROLL_MS });
 }
 // The legacy entry only forwards to the typed action gate; there is no second
 // pending flag here. A refused or failed action returns false unchanged.
@@ -156,6 +141,20 @@ function act(a) {
   if (typeof window.submitGameAction !== 'function') return false;
   return window.submitGameAction(a) === true;
 }
+const BAR_ACTIONS = {
+  roll: 'roll', buildRoad: 'road', buildSettlement: 'settlement', buildCity: 'city',
+  buyDev: 'buyDev', bankTrade: 'trade', offerTrade: 'trade', endTurn: 'endTurn',
+};
+// Explain blocked action-bar activations before entering the selection flow.
+// One activation yields one toast: the document capture listener also invokes
+// explainUnavailable, and stopImmediatePropagation prevents a second toast.
+window.explainUnavailable = (action) => {
+  const key = BAR_ACTIONS[action];
+  const result = key ? availabilityOf(key) : { enabled: true, reason: '' };
+  if (result.enabled) return '';
+  toast(result.reason);
+  return result.reason;
+};
 // Classic game-layer hooks consumed by the typed gate's session adapter: it
 // notifies an accepted roll, and beforeSnapshot consumes the armed motion once.
 window.katanActions = {
@@ -636,17 +635,21 @@ function renderActionBar() {
   }
   const myTurn = !!m && S.viewer === S.current && !S.eventPending;
   const free = S.roadBuildLeft || 0;
-  const build = (mode,label,cost) => `<button class="btn abtn build-btn ${pickMode===mode?'active':''}" data-build="${mode}" ${unavailable(actionReason(mode))} onclick="togglePick('${mode}')" aria-pressed="${pickMode===mode}"><span class="action-name">${buildIcon(mode)}${label}</span><span class="cost">${cost}</span></button>`;
+  const reason = (action) => { const result = availabilityOf(action); return result.enabled ? '' : result.reason; };
+  const build = (mode,label,cost) => `<button class="btn abtn build-btn ${pickMode===mode?'active':''}" data-build="${mode}" ${unavailable(reason(mode))} onclick="togglePick('${mode}')" aria-pressed="${pickMode===mode}"><span class="action-name">${buildIcon(mode)}${label}</span><span class="cost">${cost}</span></button>`;
   bar.innerHTML = `<span class="phase-step">${myTurn ? '轮到你了' : '等待对手'}<br>${S.rolled ? '交易与建设' : '掷骰与产出'}</span>
-    <button class="btn primary abtn rollbtn" ${unavailable(actionReason('roll'))} onclick="act({type:'roll'})"><span class="action-name">${icon('dice')}${S.rolled ? '已掷骰' : '掷骰子'}</span><span class="cost">${S.rolled && S.dice ? S.dice.a + ' + ' + S.dice.b : '开始你的回合'}</span></button>
+    <button class="btn primary abtn rollbtn" ${unavailable(reason('roll'))} onclick="act({type:'roll'})"><span class="action-name">${icon('dice')}${S.rolled ? '已掷骰' : '掷骰子'}</span><span class="cost">${S.rolled && S.dice ? S.dice.a + ' + ' + S.dice.b : '开始你的回合'}</span></button>
     ${build('road','道路',free ? '剩余 ' + free + ' 段免费' : '木 1 · 砖 1')}
     ${build('settlement','村庄','木 · 砖 · 羊 · 麦')}
     ${build('city','城市','麦 2 · 矿 3')}
-    <button class="btn abtn build-btn" data-build="buyDev" ${unavailable(actionReason('buyDev'))} onclick="act({type:'buyDev'})"><span class="action-name">${buildIcon('buyDev')}发展卡</span><span class="cost">羊 1 · 麦 1 · 矿 1</span></button>
-    <button class="btn abtn" ${unavailable(actionReason('trade'))} onclick="openTrade()"><span class="action-name">${icon('trade')}交易</span><span class="cost">玩家 / 银行</span></button>
-    <button class="btn abtn end-btn" ${unavailable(actionReason('endTurn'))} onclick="act({type:'endTurn'})"><span class="action-name">结束回合 ${icon('end')}</span><span class="cost">交给下一位</span></button>`;
+    <button class="btn abtn build-btn" data-build="buyDev" ${unavailable(reason('buyDev'))} onclick="act({type:'buyDev'})"><span class="action-name">${buildIcon('buyDev')}发展卡</span><span class="cost">羊 1 · 麦 1 · 矿 1</span></button>
+    <button class="btn abtn" ${unavailable(reason('trade'))} onclick="openTrade()"><span class="action-name">${icon('trade')}交易</span><span class="cost">玩家 / 银行</span></button>
+    <button class="btn abtn end-btn" ${unavailable(reason('endTurn'))} onclick="act({type:'endTurn'})"><span class="action-name">结束回合 ${icon('end')}</span><span class="cost">交给下一位</span></button>`;
 }
-window.togglePick = (mode) => { pendingBuild = null; pickMode = pickMode === mode ? null : mode; render(); };
+window.togglePick = (mode) => {
+  if (pendingBuild === null && window.explainUnavailable(mode)) return;
+  pendingBuild = null; pickMode = pickMode === mode ? null : mode; render();
+};
 window.act = act; window.send = send;
 
 /* ---------- 建设成本卡预览 ---------- */
@@ -816,7 +819,7 @@ window.openCards = () => { if (S?.cards && me()) window.katanDialogs.open('cards
 window.openYear = () => window.katanDialogs.open('year');
 window.openMono = () => window.katanDialogs.open('mono');
 window.openTrade = () => {
-  if (!me()?.res) return toast('观战时不能发起交易');
+  if (window.explainUnavailable('trade')) return;
   window.katanDialogs.open('trade');
 };
 window.closeModal = reason => window.katanDialogs.close(reason || 'button');
