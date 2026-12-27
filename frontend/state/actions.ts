@@ -56,6 +56,15 @@ export interface ActionLifecycle {
 let installed: ActionGate | null = null
 let lifecycle: ActionLifecycle | null = null
 let localRollArmed = false
+// Ordering guard for the installed gate's local-roll notification. Each
+// submission takes a token; a current-session completion signal (state, error,
+// disconnect, reset, dispose) invalidates the token captured for the send that
+// is in flight. If the send synchronously delivered such a signal, the
+// trailing `onLocalRoll()` of that accepted roll is stale and ignored (the
+// state already owns the motion); the next accepted roll takes a fresh token
+// and works normally. This is ordering bookkeeping, not a second pending truth:
+// the gate's own `pending` flag remains the only pending state.
+let actionToken = 0
 
 /**
  * Submit a player action through the unique installed gate. Returns false
@@ -73,6 +82,7 @@ export function actionPending(): boolean {
 
 /** Release the installed gate (new state, operation error, disconnect, reset, dispose). */
 export function releaseGameAction(): void {
+  actionToken++
   installed?.release()
 }
 
@@ -83,9 +93,16 @@ export function installActionGate(
 ): () => void {
   installed?.release()
   localRollArmed = false
-  const gate = createActionGate(send, () => {
-    // Armed before the callback so the classic motion can consume it on the
-    // following snapshot (startDiceMotion itself is idempotent).
+  actionToken++
+  let pendingToken = 0
+  const gate = createActionGate(command => {
+    // Capture the token for this send: a completion signal delivered
+    // synchronously by send() bumps actionToken and makes the trailing roll
+    // notification of this submission stale.
+    pendingToken = actionToken
+    return send(command)
+  }, () => {
+    if (pendingToken !== actionToken) return
     localRollArmed = true
     onLocalRoll()
   })
@@ -94,6 +111,7 @@ export function installActionGate(
     gate.release()
     if (installed === gate) installed = null
     localRollArmed = false
+    actionToken++
   }
 }
 
@@ -122,6 +140,7 @@ export function installActionBridge(
     disposeLifecycle()
     disposeGate()
     localRollArmed = false
+    actionToken++
   }
 }
 
