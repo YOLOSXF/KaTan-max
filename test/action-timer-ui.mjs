@@ -127,6 +127,33 @@ try {
   assert.ok(first.remaining > 20000 && first.remaining <= 30500, `setup countdown starts near 30s (${first.remaining}ms)`);
   assert.match(first.aria, /你的摆放，剩余 \d+ 秒/);
 
+  // H02 baseline probe (plan §5.2): sample the idle foreground for ~3.25s right
+  // after the first real setup snapshot, before any snapshot/fixture rewrite.
+  // No manual redraw between samples. Gated so the normal suite stays green at
+  // baseline; the known defect is that #gameDuration does not advance while
+  // #turnTimer counts down. Keep the growth assertion real — T1 removes the gate.
+  if (process.env.PHASE4_PROBE_DURATION === '1') {
+    const sample = await run(`(async () => {
+      const state = S
+      const read = () => ({
+        now: performance.now(),
+        duration: document.querySelector('#gameDuration').textContent,
+        left: document.querySelector('#turnTimer .timer-value').textContent
+      })
+      const first = read()
+      await new Promise(resolve => setTimeout(resolve, 3250))
+      return { first, last: read(), same: state === S, visible: !document.hidden }
+    })()`);
+    const secondsOf = text => text.split(':').reduce((total, n) => total * 60 + Number(n), 0);
+    const elapsed = (sample.last.now - sample.first.now) / 1000;
+    const advanced = secondsOf(sample.last.duration) - secondsOf(sample.first.duration);
+    const counted = secondsOf(sample.first.left) - secondsOf(sample.last.left);
+    console.log(JSON.stringify({ caseId: 'H02', sample, elapsed, advanced, counted }));
+    assert.ok(sample.same && sample.visible && elapsed >= 3 && elapsed < 10);
+    assert.ok(counted >= 2 && Math.abs(counted - elapsed) <= 1.25);
+    assert.ok(advanced >= 2 && Math.abs(advanced - elapsed) <= 1.25);
+  }
+
   for (const [width, height, mobile] of [[1024, 768, false], [768, 844, true], [640, 800, false]]) {
     await viewport(width, height, mobile);
     await pause(200);
