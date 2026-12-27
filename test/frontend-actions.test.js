@@ -464,3 +464,131 @@ test('lifecycle: hooks receive every current-session message type unchanged', as
     assert.equal(hook.disconnects, 1)
   } finally { stop(); disposeGate() }
 })
+
+// --- Ordering gap: a current-session completion signal delivered synchronously
+// from inside send() must cancel the trailing local-roll notification of that
+// accepted roll. The gate stays one pending truth: no second variable. --------
+test('ordering: a current-session state released during send cancels the trailing local-roll arm', async () => {
+  const isolated = await loadFrontend('state/actions.ts')
+  let rolls = 0
+  const stop = isolated.connectActionLifecycle(noHooks)
+  const dispose = isolated.installActionGate(command => {
+    // The connection layer delivers the authoritative state synchronously while
+    // still inside the send call (e.g. a local socket/echo path).
+    isolated.messageActions({ type: 'state' })
+    return true
+  }, () => { rolls++ })
+  try {
+    assert.equal(isolated.submitGameAction({ type: 'roll' }), true, 'the accepted send still reports success')
+    assert.equal(rolls, 0, 'the local roll notification waits for the send to return')
+    assert.equal(isolated.actionPending(), false, 'the synchronous state released the pending action')
+    assert.equal(isolated.armedLocalRoll(), false, 'the accepted roll cannot re-arm motion after its state arrived')
+    assert.equal(isolated.takeLocalRoll(), false, 'no local roll can be consumed after the state already arrived')
+  } finally { stop(); dispose() }
+})
+
+test('ordering: error, disconnect, reset and dispose during send all cancel the trailing local roll', async () => {
+  for (const signal of ['error', 'disconnect', 'reset', 'dispose']) {
+    const isolated = await loadFrontend('state/actions.ts')
+    let rolls = 0
+    let dispose = () => {}
+    const stop = isolated.connectActionLifecycle(noHooks)
+    dispose = isolated.installActionGate(() => {
+      if (signal === 'error') isolated.messageActions({ type: 'error' })
+      else if (signal === 'disconnect') isolated.disconnected()
+      else if (signal === 'reset') isolated.resetActions()
+      else dispose()
+      return true
+    }, () => { rolls++ })
+    try {
+      assert.equal(isolated.submitGameAction({ type: 'roll' }), true, `${signal}: accepted send`)
+      assert.equal(rolls, 0, `${signal}: no trailing local roll after the completion signal`)
+      assert.equal(isolated.armedLocalRoll(), false, `${signal}: nothing armed`)
+      assert.equal(isolated.actionPending(), false, `${signal}: pending released`)
+    } finally { stop(); dispose() }
+  }
+})
+
+test('ordering: a normal accepted roll still notifies exactly once and arms once; a later state consumes it', async () => {
+  const isolated = await loadFrontend('state/actions.ts')
+  let rolls = 0
+  const stop = isolated.connectActionLifecycle(noHooks)
+  const dispose = isolated.installActionGate(() => true, () => { rolls++ })
+  try {
+    assert.equal(isolated.submitGameAction({ type: 'roll' }), true)
+    assert.equal(rolls, 1, 'one notification after a normal send')
+    assert.equal(isolated.armedLocalRoll(), true)
+    assert.equal(isolated.submitGameAction({ type: 'roll' }), false)
+    assert.equal(rolls, 1, 'a refused duplicate never notifies')
+    isolated.messageActions({ type: 'state' })
+    assert.equal(isolated.armedLocalRoll(), false)
+    assert.equal(isolated.actionPending(), false)
+  } finally { stop(); dispose() }
+})
+
+test('ordering: the createActionGate contract is unchanged for a synchronous state inside send', () => {
+  // Direct gate tests have no lifecycle; the gate itself stays exactly as the brief
+  // specifies (pending every attempt, roll once on accepted roll, false on refusal).
+  const sent = []
+  let rolls = 0
+  const g = graph.createActionGate(command => {
+    sent.push(command)
+    g.release()
+    return true
+  }, () => { rolls++ })
+  assert.equal(g.submit({ type: 'roll' }), true)
+  assert.deepEqual(sent, [{ type: 'action', action: { type: 'roll' } }])
+  assert.equal(rolls, 1, 'createActionGate is the plain gate; the installed-gate generation guard is separate')
+  assert.equal(g.pending, false, 'send released it synchronously')
+})
+
+test('ordering: a throwing local-roll callback never allows a duplicate send and loses no pending truth', async () => {
+  const isolated = await loadFrontend('state/actions.ts')
+  const sent = []
+  const stop = isolated.connectActionLifecycle(noHooks)
+  const dispose = isolated.installActionGate(command => { sent.push(command); return true }, () => { throw new Error('motion failed') })
+  try {
+    assert.throws(() => isolated.submitGameAction({ type: 'roll' }), /motion failed/, 'the callback error surfaces')
+    assert.equal(sent.length, 1, 'the send happened exactly once')
+    assert.equal(isolated.actionPending(), true, 'the accepted send stays pending: no duplicate send is allowed on failure')
+    assert.equal(isolated.submitGameAction({ type: 'roll' }), false, 'a retry while the accepted action is pending is refused')
+    assert.equal(sent.length, 1, 'still one send')
+    isolated.messageActions({ type: 'state' })
+    assert.equal(isolated.actionPending(), false, 'the current-session state releases it')
+  } finally { stop(); dispose() }
+})
+
+test('ordering: a throwing onLocalRoll after a refused send leaves the gate idle and never sends again', async () => {
+  const isolated = await loadFrontend('state/actions.ts')
+  const sent = []
+  const stop = isolated.connectActionLifecycle(noHooks)
+  const dispose = isolated.installActionGate(command => { sent.push(command); return false }, () => { throw new Error('must not run') })
+  try {
+    assert.equal(isolated.submitGameAction({ type: 'roll' }), false, 'a refused send never notifies the roll motion')
+    assert.equal(sent.length, 1)
+    assert.equal(isolated.actionPending(), false)
+    assert.equal(isolated.armedLocalRoll(), false)
+  } finally { stop(); dispose() }
+})
+
+test('ordering: a later accepted roll after the cancelled one still notifies exactly once', async () => {
+  const isolated = await loadFrontend('state/actions.ts')
+  let rolls = 0
+  let syncState = true
+  const stop = isolated.connectActionLifecycle(noHooks)
+  const dispose = isolated.installActionGate(() => {
+    if (syncState) isolated.messageActions({ type: 'state' })
+    return true
+  }, () => { rolls++ })
+  try {
+    assert.equal(isolated.submitGameAction({ type: 'roll' }), true)
+    assert.equal(rolls, 0, 'the first roll is cancelled by its synchronous state')
+    assert.equal(isolated.armedLocalRoll(), false)
+    syncState = false
+    assert.equal(isolated.submitGameAction({ type: 'roll' }), true, 'a later roll is accepted normally')
+    assert.equal(rolls, 1, 'the later accepted roll notifies exactly once')
+    assert.equal(isolated.armedLocalRoll(), true)
+    assert.equal(isolated.takeLocalRoll(), true)
+    assert.equal(isolated.takeLocalRoll(), false)
+  } finally { stop(); dispose() }
+})
