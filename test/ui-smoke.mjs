@@ -294,6 +294,15 @@ try{
   await tapElement('#actionbar button[onclick*="city"]');
   assert.match(await run("$('#toasts').lastElementChild.textContent"),/还缺 小麦 2 张、矿石 3 张/);
   assert.equal(await run('pickMode'),null,'unavailable build does not enter placement');
+  // A blocked build action must not fall through when a touch confirmation is open.
+  await run("const site=S.legal.settlementSites[0];pickMode='settlement';pendingBuild={action:{type:'buildSettlement',vertex:site},label:'建村庄',target:{kind:'vert',id:site}};renderBuildConfirm();$('#toasts').replaceChildren()");
+  // The existing touch path already vetoes aria-disabled build buttons, so
+  // exercise the click handler directly: a blocked toggle must reject even when
+  // a touch confirmation is open and must not clear that confirmation.
+  const blockedToggle = await run("(()=>{const before={pickMode,pending:!!pendingBuild,confirm:$('#buildConfirm').hidden};togglePick('city');return {before,after:{pickMode,pending:!!pendingBuild,confirm:$('#buildConfirm').hidden},toast:$('#toasts').lastElementChild?.textContent||null};})()");
+  assert.deepEqual(blockedToggle.after, blockedToggle.before, 'blocked build toggle is rejected even with an open confirmation');
+  assert.match(blockedToggle.toast, /还缺 小麦 2 张、矿石 3 张/);
+  await run("pendingBuild=null;pickMode=null;render();renderBuildConfirm()");
   await tapElement('#actionbar .rollbtn');
   assert.match(await run("$('#toasts').lastElementChild.textContent"),/已经掷过/);
   await run('openTrade()');await until("$('#modalCard .trade-grid')?.getClientRects().length");await tapElement('#bankConfirm');

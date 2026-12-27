@@ -143,6 +143,7 @@ function act(a) {
 }
 const BAR_ACTIONS = {
   roll: 'roll', buildRoad: 'road', buildSettlement: 'settlement', buildCity: 'city',
+  road: 'road', settlement: 'settlement', city: 'city',
   buyDev: 'buyDev', bankTrade: 'trade', offerTrade: 'trade', endTurn: 'endTurn',
 };
 // Explain blocked action-bar activations before entering the selection flow.
@@ -647,7 +648,7 @@ function renderActionBar() {
     <button class="btn abtn end-btn" ${unavailable(reason('endTurn'))} onclick="act({type:'endTurn'})"><span class="action-name">结束回合 ${icon('end')}</span><span class="cost">交给下一位</span></button>`;
 }
 window.togglePick = (mode) => {
-  if (pendingBuild === null && window.explainUnavailable(mode)) return;
+  if (window.explainUnavailable(mode)) return;
   pendingBuild = null; pickMode = pickMode === mode ? null : mode; render();
 };
 window.act = act; window.send = send;
