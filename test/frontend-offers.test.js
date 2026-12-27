@@ -6,6 +6,7 @@ const {
   setSnapshot, beginProduction, displayOwnRes, notifySnapshot, offerView, observeOffers,
   dismissOffer, reopenOffer, submitOffer, resetDialogs, dismissDialogsForSettlement, attachForcedHost,
   releaseSettlementDialogs, openDialog, requestCloseDialog, dialogState, offerOwnsTop,
+  installActionGate, releaseGameAction,
 } = await loadFrontend('../test/trade-entry.js')
 const bundle = (wood = 0, ore = 0) => ({ wood, brick: 0, sheep: 0, wheat: 0, ore })
 function setup(t, viewer = 0) {
@@ -16,12 +17,13 @@ function setup(t, viewer = 0) {
   }
   const calls = []
   const original = globalThis.window
+  if (!globalThis.window) globalThis.window = {}
   assert.equal(typeof observeOffers, 'function', 'observe canonical offer transitions')
   const stop = observeOffers()
-  globalThis.window = { act(action) { calls.push(action); return false } }
+  const gate = installActionGate(action => { calls.push(structuredClone(action)); releaseGameAction(); return true }, () => {})
   t.after(() => {
     if (globalThis.window?.katanDialogs) { globalThis.window.katanDialogs.reset(); globalThis.window.katanDialogs.renderForced({ ...state, offer: null, players: state.players.map(p => ({ ...p, needDiscard: false })), stealFrom: [] }) }
-    setSnapshot(null); stop(); resetDialogs(); if (original === undefined) delete globalThis.window; else globalThis.window = original
+    releaseGameAction(); gate(); setSnapshot(null); stop(); resetDialogs(); if (original === undefined) delete globalThis.window; else globalThis.window = original
   })
   setSnapshot(state)
   return { state, offer, calls }
@@ -44,7 +46,7 @@ test('proposal signature excludes responses, resources and targets, collapse end
   assert.equal(offerView.value.collapsed, false)
   dismissOffer()
   submitOffer('cancelOffer', offerView.value)
-  assert.deepEqual(calls, [{ type: 'cancelOffer' }])
+  assert.deepEqual(calls, [{ type: 'action', action: { type: 'cancelOffer' } }])
   assert.deepEqual(offer, original)
   setSnapshot({ ...state, offer: null })
   assert.equal(offerView.value, null)
@@ -124,7 +126,7 @@ test('recipient on another turn can accept with raw grants, retry manually, and 
   submitOffer('acceptOffer', first)
   assert.deepEqual(state, before)
   notifySnapshot()
-  assert.deepEqual(calls, [{ type: 'acceptOffer' }], 'refusal does not replay on refresh')
+  assert.deepEqual(calls, [{ type: 'action', action: { type: 'acceptOffer' } }], 'refusal does not replay on refresh')
   submitOffer('acceptOffer', first)
   state.players[1].res.ore = 1
   assert.equal(submitOffer('acceptOffer', first), '资源不足：还缺 矿石 1 张')
@@ -132,7 +134,7 @@ test('recipient on another turn can accept with raw grants, retry manually, and 
   assert.equal(submitOffer('acceptOffer', first), '请先完成弃牌、移动强盗或抢牌')
   submitOffer('rejectOffer', first)
   submitOffer('cancelOffer', first)
-  assert.deepEqual(calls, [{ type: 'acceptOffer' }, { type: 'acceptOffer' }, { type: 'rejectOffer' }])
+  assert.deepEqual(calls, [{ type: 'action', action: { type: 'acceptOffer' } }, { type: 'action', action: { type: 'acceptOffer' } }, { type: 'action', action: { type: 'rejectOffer' } }])
   setSnapshot({ ...before, offer: null, lastOffer: { ...offer, acceptedBy: 1, at: 300, targets: [2] } })
   assert.equal(offerView.value.subtitle, '你接受了 甲 的交易')
   assert.equal(offerView.value.responses.at(-1).label, '未回应')
@@ -170,12 +172,12 @@ for (const [viewer, response] of [[0, 'cancelOffer'], [1, 'rejectOffer']]) {
     setSnapshot(latest)
     submitOffer('acceptOffer', shown)
     submitOffer(response, shown)
-    assert.deepEqual(calls, [{ type: response }])
+    assert.deepEqual(calls, [{ type: 'action', action: { type: response } }])
     for (const ended of [{ ...latest, phase: 'over' }, { ...state, winner: 0 }]) {
       setSnapshot(ended)
       submitOffer(response, shown)
     }
-    assert.deepEqual(calls, [{ type: response }], 'an ended game rejects stale actions')
+    assert.deepEqual(calls, [{ type: 'action', action: { type: response } }], 'an ended game rejects stale actions')
   })
 }
 
@@ -231,7 +233,7 @@ test('ordinary dialogs leave the offer visible behind #modal but own focus and r
   }
   assert.deepEqual(calls, [], 'no offer command is sent while an ordinary dialog is on top')
   submitOffer('rejectOffer', offerView.value)
-  assert.deepEqual(calls, [{ type: 'rejectOffer' }], 'once the ordinary dialog closes the offer responds again')
+  assert.deepEqual(calls, [{ type: 'action', action: { type: 'rejectOffer' } }], 'once the ordinary dialog closes the offer responds again')
 })
 
 test('an offer arriving while an ordinary dialog is open is kept but neither owns the top nor can act', t => {
@@ -256,7 +258,7 @@ test('an offer arriving while an ordinary dialog is open is kept but neither own
   assert.equal(offerView.value.collapsed, true, 'dismissal memory is untouched by the ordinary dialog')
   assert.equal(offerOwnsTop(), true)
   submitOffer('rejectOffer', offerView.value)
-  assert.deepEqual(calls, [{ type: 'rejectOffer' }])
+  assert.deepEqual(calls, [{ type: 'action', action: { type: 'rejectOffer' } }])
 })
 
 test('forced tasks (including a collapsed steal) and settlement still suppress the offer view', t => {

@@ -2,6 +2,7 @@
 export * from '../frontend/state/game'
 export * from '../frontend/state/trade'
 export * from '../frontend/state/dialogs'
+export * from '../frontend/state/actions'
 import { installDialogBridge } from '../frontend/bridge/legacy'
 import { attachDialogHost } from '../frontend/state/dialogs'
 // Minimal stand-in for the mounted Vue host: the offer tests drive forced-dialog

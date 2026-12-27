@@ -3,7 +3,9 @@ import assert from 'node:assert/strict'
 import { loadFrontend } from './load-frontend.js'
 
 const dialogs = await loadFrontend('state/dialogs.ts')
-const actions = await loadFrontend('bridge/actions.ts')
+// One module graph: the typed gate (state/actions) and its stable bridge entry.
+const actions = await loadFrontend('../test/actions-entry.js')
+const bridge = { submitGameAction: actions.submitViaBridge }
 
 // No DOM is needed: the controller calls the attached host's show()/beforeOpen()
 // directly. DialogHost is the only ordinary-dialog owner: there is no classic
@@ -352,51 +354,59 @@ test('dialogs: a disposed focus callback cannot outlive or clear a replacement h
   } finally { stopNew(); closeHarness(h) }
 })
 
-test('actions: submitGameAction forwards the exact action once to the current window.act gate', async () => {
-  const calls = []
-  const previous = globalThis.window
+test('actions: submitGameAction forwards the exact action once to the installed typed gate (not window.act)', async () => {
+  // The recording send below is the connection boundary of the real gate.
+  const sent = []
+  const stop = actions.installActionGate(command => { sent.push(command); actions.releaseGameAction(); return true }, () => {})
   try {
-    globalThis.window = {
-      act(action) { calls.push(action); return true },
-    }
     const action = { type: 'bankTrade', give: 'wood', want: 'brick' }
-    assert.equal(actions.submitGameAction(action), true)
-    assert.equal(calls.length, 1)
-    assert.equal(calls[0], action, 'the same action object reaches the gate (no copy/rewrite)')
-    assert.deepEqual(Object.keys(calls[0]), ['type', 'give', 'want'])
-    // A gate that refuses returns false and is not retried or turned into success.
+    assert.equal(bridge.submitGameAction(action), true)
+    assert.equal(sent.length, 1)
+    assert.deepEqual(Object.keys(sent[0]), ['type', 'action'])
+    assert.equal(sent[0].type, 'action')
+    assert.equal(sent[0].action, action, 'the same action object reaches the connection (no copy/rewrite)')
+    assert.deepEqual(Object.keys(sent[0].action), ['type', 'give', 'want'])
+    // A refusing connection returns false and is not retried or turned into success.
     let refusals = 0
-    globalThis.window.act = () => { refusals++; return false }
-    assert.equal(actions.submitGameAction(action), false)
-    assert.equal(refusals, 1)
-    // A gate that throws does not fabricate success either.
-    globalThis.window.act = () => { throw new Error('socket closed') }
-    assert.throws(() => actions.submitGameAction(action), /socket closed/)
-    // Swapped at call time: the bridge follows window.act rather than caching it.
+    const stopRefusing = actions.installActionGate(() => { refusals++; return false }, () => {})
+    try {
+      assert.equal(bridge.submitGameAction(action), false)
+      assert.equal(refusals, 1)
+    } finally { stopRefusing() }
+    // A throwing connection does not fabricate success either.
+    const stopThrowing = actions.installActionGate(() => { throw new Error('socket closed') }, () => {})
+    try {
+      assert.throws(() => bridge.submitGameAction(action), /socket closed/)
+    } finally { stopThrowing() }
+    // The bridge follows the installed gate, never window.act resolved at call time.
     const swapped = []
-    globalThis.window.act = value => { swapped.push(value); return true }
-    assert.equal(actions.submitGameAction({ type: 'roll' }), true)
-    assert.deepEqual(swapped, [{ type: 'roll' }])
-    // Non-boolean truthy gate results are not success.
-    globalThis.window.act = () => 'ok'
-    assert.equal(actions.submitGameAction({ type: 'roll' }), false)
+    const stopSwapped = actions.installActionGate(value => { swapped.push(value); actions.releaseGameAction(); return true }, () => {})
+    try {
+      globalThis.window = { act() { throw new Error('new code must not call window.act') } }
+      assert.equal(bridge.submitGameAction({ type: 'roll' }), true)
+      assert.deepEqual(swapped, [{ type: 'action', action: { type: 'roll' } }])
+    } finally { stopSwapped() }
+    // Non-boolean truthy connection results are not success.
+    const stopTruthy = actions.installActionGate(() => 'ok', () => {})
+    try {
+      assert.equal(bridge.submitGameAction({ type: 'roll' }), false)
+    } finally { stopTruthy() }
   } finally {
-    if (previous === undefined) delete globalThis.window
-    else globalThis.window = previous
+    stop()
   }
 })
 
-test('actions: unclear gate (window.act missing/not a function) returns false without throwing', async () => {
+test('actions: uninitialized gate returns false without calling window.act', async () => {
+  // loadFrontend('bridge/actions.ts') is an isolated module graph with no gate installed.
   const previous = globalThis.window
   try {
+    // Only a legacy window.act is present; the typed entry never calls it.
+    globalThis.window = { act() { throw new Error('new code must not call window.act') } }
+    assert.equal(bridge.submitGameAction({ type: 'roll' }), false)
     globalThis.window = {}
-    assert.equal(actions.submitGameAction({ type: 'roll' }), false)
-    globalThis.window = { act: undefined }
-    assert.equal(actions.submitGameAction({ type: 'roll' }), false)
-    globalThis.window = { act: 'not a function' }
-    assert.equal(actions.submitGameAction({ type: 'roll' }), false)
+    assert.equal(bridge.submitGameAction({ type: 'roll' }), false)
     delete globalThis.window
-    assert.equal(actions.submitGameAction({ type: 'roll' }), false)
+    assert.equal(bridge.submitGameAction({ type: 'roll' }), false)
   } finally {
     if (previous === undefined) delete globalThis.window
     else globalThis.window = previous

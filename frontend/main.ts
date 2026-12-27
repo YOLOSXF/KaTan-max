@@ -16,6 +16,8 @@ import { bindDockHover } from './components/game/dockHover'
 import { installSettlementBridge } from './state/settlement'
 import { installDialogBridge, installLegacyBridge } from './bridge/legacy'
 import { submitGameAction } from './bridge/actions'
+import { releaseGameAction } from './state/actions'
+import { disposeActionBridge } from './bridge/legacy'
 import { startDisplayClock } from './state/clock'
 import { game, startupError } from './state/lobby'
 import gameUrl from './legacy/game.js?url'
@@ -38,8 +40,9 @@ const session = installLegacyBridge()
 // The dialog bridge only proxies classic openers and snapshot hooks to the
 // typed controller; it reads no DOM. It must exist before the classic scripts
 // load because their thin forwards call window.katanDialogs at click time. The
-// typed action bridge is exposed the same way; it only forwards to window.act
-// as resolved at call time.
+// typed action bridge is exposed the same way: window.submitGameAction is the
+// stable typed entry the classic window.act forward calls; new code never
+// calls window.act.
 installDialogBridge()
 Object.assign(window, { submitGameAction })
 // Startup hook shared with the existing browser regressions: mounts a single
@@ -51,6 +54,13 @@ installSettlementBridge()
 const panelDisposers: (() => void)[] = []
 function disposePanels() {
   while (panelDisposers.length) panelDisposers.pop()?.()
+}
+// The typed action gate and its once-armed local-roll notification belong to
+// this page instance: dispose clears them on app unmount or startup failure.
+function disposeSession() {
+  session.dispose()
+  disposeActionBridge()
+  releaseGameAction()
 }
 function mountPanel(component: Component, target: HTMLElement | string, props?: Record<string, unknown>) {
   if (typeof target === 'string') {
@@ -71,7 +81,7 @@ function mountPanel(component: Component, target: HTMLElement | string, props?: 
 
 async function start() {
   const app = createApp(App)
-  app.onUnmount(session.dispose)
+  app.onUnmount(disposeSession)
   app.onUnmount(disposePanels)
   app.mount('#lobby')
   await loadClassic(gameUrl)
@@ -112,7 +122,7 @@ async function start() {
 
 start().catch(error => {
   disposePanels()
-  session.dispose()
+  disposeSession()
   game.value = undefined
   startupError.value = true
   console.error(error)

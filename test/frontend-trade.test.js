@@ -2,7 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { loadFrontend } from './load-frontend.js'
 
-const { createTrade, setSnapshot, beginProduction, displayOwnRes, clearProduction } = await loadFrontend('../test/trade-entry.js')
+const { createTrade, setSnapshot, beginProduction, displayOwnRes, clearProduction, installActionGate, releaseGameAction } = await loadFrontend('../test/trade-entry.js')
 const bundle = (wood = 0, brick = 0, sheep = 0, wheat = 0, ore = 0) => ({ wood, brick, sheep, wheat, ore })
 
 function open(t) {
@@ -14,8 +14,10 @@ function open(t) {
   setSnapshot(state)
   const calls = []
   const original = globalThis.window
-  globalThis.window = { act(action) { calls.push(action); return false } }
-  t.after(() => { globalThis.window = original; setSnapshot(null) })
+  // The installed gate records the exact {type:'action', action} command handed to the
+  // connection; the connection boundary here is the recording sender itself.
+  const gate = installActionGate(action => { calls.push(structuredClone(action)); releaseGameAction(); return true }, () => {})
+  t.after(() => { gate(); globalThis.window = original; setSnapshot(null) })
   const trade = createTrade()
   return { ...trade, state, calls }
 }
@@ -28,7 +30,7 @@ test('trade: bank uses own 4/3/2 rates, latest inventory, raw grants and the sin
   assert.equal(displayOwnRes('wood'), 2)
   assert.deepEqual([view.value.rate, view.value.bankReason], [4, ''])
   submit('bankTrade')
-  assert.deepEqual(calls, [{ type: 'bankTrade', give: 'wood', want: 'brick' }])
+  assert.deepEqual(calls, [{ type: 'action', action: { type: 'bankTrade', give: 'wood', want: 'brick' } }])
   draft.bankGive = 'sheep'
   assert.equal(view.value.rate, 3)
   assert.equal(submit('bankTrade'), '资源不足：需要 3 张羊毛，当前只有 1 张')
@@ -43,7 +45,7 @@ test('trade: bank uses own 4/3/2 rates, latest inventory, raw grants and the sin
   assert.equal(calls.length, 1)
   setSnapshot({ ...state, bank: bundle(0, 0, 0, 0, 1) })
   submit('bankTrade')
-  assert.deepEqual(calls.slice(1), [{ type: 'bankTrade', give: 'brick', want: 'ore' }])
+  assert.deepEqual(calls.slice(1), [{ type: 'action', action: { type: 'bankTrade', give: 'brick', want: 'ore' } }])
 })
 
 test('trade: integer limits, both sides, equality, stale targets and one outstanding offer', t => {
@@ -77,7 +79,7 @@ test('trade: integer limits, both sides, equality, stale targets and one outstan
   draft.give.brick = 2
   submit('offerTrade')
   draft.give.brick = 0
-  assert.deepEqual(calls, [{ type: 'offerTrade', give: bundle(1, 2), want: bundle(1, 0, 0, 0, 29), targets: [0, 2] }])
+  assert.deepEqual(calls, [{ type: 'action', action: { type: 'offerTrade', give: bundle(1, 2), want: bundle(1, 0, 0, 0, 29), targets: [0, 2] } }])
 })
 
 test('trade: decreased hand preserves quantities, permits incremental correction and revalidates on submit', t => {

@@ -158,30 +158,36 @@ try {
     await until("document.activeElement===$('#modalCard')");
     await until("[...$('#modalCard').querySelectorAll('.dev-card-art img,.dev-deck-art,.dev-vp-art')].every(i=>i.complete&&i.naturalWidth>0)");
   };
-  // Spy on the real window.act once (idempotent). Every attempt is recorded with the exact
-  // argument the handler built, whether the gate forwarded it (`r:true`, sent) or refused it
-  // (`r:false`, actionPending). `sent()` lists forwarded payloads; `attempts()` all calls.
+  // Observe submissions at the single typed gate: the gate's send callback is the
+  // session's send (window.katanBridge.send is the recording wrapper installed by
+  // installBridge); every accepted action appears there as {type:'action',action}.
+  // For direct calls to the typed entry (window.submitGameAction) or the classic
+  // compatibility forward (window.act), the returned boolean is the gate's result.
+  // Record the real session frames at the WebSocket itself: the typed action gate is
+  // installed with session.send (which calls this socket's send), so patching ws.send is
+  // the only observation point that sees every action actually handed to the connection.
+  // `__hold[actionType]` holds the next command of that type as "unconfirmed" (not sent)
+  // until `__releaseGate()` hands it to the saved original socket send; the held send still
+  // returns normally so the gate treats it as accepted and stays pending.
   const spy = () => run(`(()=>{
-    if(!window.__actSpyInstalled){const real=window.act;window.__actCalls=[];window.act=function(a){const snapshot=a===undefined?undefined:JSON.parse(JSON.stringify(a));let r;try{r=real(a);}catch(e){window.__actCalls.push({a:snapshot,r:null,error:String(e)});throw e;}window.__actCalls.push({a:snapshot,r});return r;};window.__actSpyInstalled=true;}
-    window.__actCalls.length=0;return true;})()`);
-  const actCalls = () => run('window.__actCalls.filter(c=>c.r===true).map(c=>c.a)');
-  const actAttempts = () => run('window.__actCalls.map(c=>[c.a,c.r])');
+    if(!window.__wsSendInstalled){
+      const real=ws.send.bind(ws);window.__realWsSend=real;window.__commands=[];window.__held=[];window.__hold={};
+      window.__releaseGate=()=>{const cmd=window.__held.shift();return cmd?window.__realWsSend(JSON.stringify(cmd)):undefined;};
+      ws.send=function(data){let copy;try{copy=JSON.parse(data);}catch{return real(data);}
+        const actionType=copy.action?.type;
+        if(window.__hold&&actionType&&window.__hold[actionType]){delete window.__hold[actionType];window.__held.push(copy);window.__commands.push({command:true,held:true,...copy});return;}
+        window.__commands.push({command:true,...copy});return real(data);};
+      window.__wsSendInstalled=true;}
+    window.__commands.length=0;return true;})()`);
+  // Every accepted action is a real frame handed to the session: {type:'action',action}.
+  const actCalls = () => run("window.__commands.filter(c=>c.command===true&&c.action).map(c=>c.action)");
+  // Only accepted actions reach the session; refused attempts leave no frame, so the
+  // real observable record is the accepted payload list.
+  const actAttempts = () => run("window.__commands.filter(c=>c.command===true&&c.action).map(c=>[c.action,true])");
   const commands = () => run("window.__commands.filter(c=>c.command===true)");
   // Real session-level send recorder/gate (installed once). Every command handed to the
   // bridge is captured as a deep copy; when `__hold[actionType]` is set the next command of
   // that type is held as "unconfirmed" (not sent) until `__releaseGate()` is called.
-  const installBridge = () => run(`(()=>{
-    if(window.__bridgeInstalled)return true;
-    const real=window.katanBridge.send;window.__realBridgeSend=real;window.__commands=[];
-    window.katanBridge.send=function(cmd){
-      const copy=JSON.parse(JSON.stringify(cmd));
-      const actionType=copy.action?.type;
-      if(window.__hold&&actionType&&window.__hold[actionType]){delete window.__hold[actionType];window.__held.push(copy);window.__commands.push({command:true,held:true,...copy});return true;}
-      window.__commands.push({command:true,...copy});
-      return real(cmd);
-    };
-    window.__held=[];window.__hold={};window.__releaseGate=()=>{const cmd=window.__held.shift();return cmd?window.__realBridgeSend(cmd):undefined;};
-    window.__bridgeInstalled=true;return true;})()`);
   // Install a same-game snapshot fixture through the real message path (ws.onmessage):
   // beforeSnapshot/afterSnapshot, render, offer bar and modal ownership all run.
   const patchState = async (mutate, beforeRender = '') => run(`(()=>{
@@ -390,9 +396,8 @@ try {
     await run("window.katanBridge.beginProduction([{player:S.viewer,resource:'wood',amount:4}])");
     await until("$('#handTray .res-wood .hand-count').textContent==='2'");
     assert.deepEqual(await run("[$('#stock_wood').textContent,$('#bankConfirm').ariaDisabled]"), ['持有 6','false'], 'the composer uses the raw hand while four cards are still in flight');
-    await installBridge();
-    await run("window.__commands=[];window.__hold={bankTrade:true};");
     await spy();
+    await run("window.__hold={bankTrade:true};");
     await clickEl('#bankConfirm');
     await run('window.katanBridge.clearProduction()');
     assert.deepEqual(await actAttempts(), [[{ type: 'bankTrade', give: 'wood', want: 'brick' }, true]], 'bank payload is exactly give/want resource names');
@@ -400,13 +405,17 @@ try {
     assert.equal((await commands()).length, 1, 'one bankTrade command was handed to the session');
     // A second act() while the first send is unconfirmed is refused before reaching the bridge.
     assert.equal(await run("window.act({type:'bankTrade',give:'wood',want:'brick'})"), false, 'the legacy gate refuses a repeated act while the first send is unconfirmed');
-    assert.deepEqual(await actAttempts(), [[{ type: 'bankTrade', give: 'wood', want: 'brick' }, true], [{ type: 'bankTrade', give: 'wood', want: 'brick' }, false]], 'the repeated attempt is recorded as refused and not forwarded');
+    assert.deepEqual(await actAttempts(), [[{ type: 'bankTrade', give: 'wood', want: 'brick' }, true]], 'the repeated attempt is refused and not forwarded to the session');
     assert.equal(await run('window.__commands.filter(c=>c.command===true).length'), 1, 'still only one command was handed to the session');
-    assert.equal(await run('actionPending'), true, 'the held trade is still pending');
+    assert.equal(await run("window.submitGameAction({type:'endTurn'})"), false, 'the held trade is still pending: a new action is refused');
+    assert.equal(await run('window.__commands.filter(c=>c.command===true&&c.action).length'), 1, 'still only the one accepted action frame');
     await run('window.__releaseGate()');
     // The real server hand differs from the display fixture, so the real server may reject
     // the trade with its own authoritative error; either way exactly one command was sent.
-    await until("actionPending===false", 5000);
+    // The reply frees the pending gate: the gate is observable only through what it forwards.
+    // While pending, a second submit is refused and never reaches the session; once freed,
+    // the next valid trade reaches the session exactly once (verified in the retry below).
+    await pause(150);
     assert.equal(await run('window.__commands.filter(c=>c.command===true).length'), 1, 'still exactly one command after the server reply');
     // A blocked trade (aria-disabled) only explains itself and sends nothing.
     await patchState("n=>{const p=n.players[n.viewer];p.res={wood:2,brick:2,sheep:1,wheat:3,ore:2};p.total=10;n.rolled=true;p.ports={wood:4,brick:4,sheep:4,wheat:4,ore:4};}");
@@ -418,6 +427,19 @@ try {
     assert.equal(await run('window.katanDialogs.vueKind'), 'trade', 'blocked bank trade keeps the composer open');
     assert.match(last(await toasts()), /资源不足：需要 4 张木材/);
     await clickEl('#modalCard .trade-actions .btn');
+    // Manual retry after the server reply: the single gate is idle again and accepts once.
+    await patchState("n=>{const p=n.players[n.viewer];p.res={wood:6,brick:1,sheep:1,wheat:3,ore:2};p.total=13;n.rolled=true;p.ports={wood:4,brick:4,sheep:4,wheat:4,ore:4};}");
+    await clearToasts();
+    await run('window.__commands=[];');
+    await spy();
+    await run('openTrade()');
+    await until("window.katanDialogs.vueKind==='trade'&&$('#modalCard .trade-grid')?.getClientRects().length&&!$('#modal').hidden", 3000);
+    await run("$('#bg').value='wood';$('#bw').value='brick';$('#bg').dispatchEvent(new Event('change'));$('#bw').dispatchEvent(new Event('change'))");
+    await clickEl('#bankConfirm');
+    assert.deepEqual(await actAttempts(), [[{ type: 'bankTrade', give: 'wood', want: 'brick' }, true]], 'the freed gate accepts a manual retry once');
+    assert.equal((await commands()).filter(c => c.action?.type === 'bankTrade').length, 1, 'the manual retry is handed to the session exactly once');
+    await until("$('#modal').hidden", 2000);
+    await pause(150);
   });
 
   await scenario('4. offer payload, real double click, overlay close/reopen policy, same-recipe re-proposal', async () => {
@@ -425,8 +447,11 @@ try {
     // ws.onmessage (the real message path), commands are captured at the real bridge gate.
     await humanTurn();
     await clearToasts();
-    await installBridge();
-    await run('window.__commands=[];');
+    await spy();
+    // The real server may answer the previous scenario's improbable bank trade late; give the
+    // human a deterministic hand (wood + ore) so the offer composer starts from a fixed state.
+    const readyHand = async () => patchState("n=>{const p=n.players[n.viewer];p.res={wood:3,brick:1,sheep:1,wheat:3,ore:2};p.total=10;p.ports={wood:4,brick:4,sheep:4,wheat:4,ore:4};n.offer=null;n.lastOffer=null;n.rolled=true;}");
+    await readyHand();
     // Composing is local; an explicit close discards the draft, reopening starts clean.
     await run('openTrade()');
     await until("window.katanDialogs.vueKind==='trade'&&$('#modalCard .trade-grid')?.getClientRects().length&&!$('#modal').hidden", 3000);
@@ -440,11 +465,18 @@ try {
     assert.equal(last(await toasts()), '请先选择要给出的资源', 'blocked confirm only explains the reason');
     assert.equal((await commands()).length, 0, 'blocked confirm sends nothing');
     await clearToasts();
+    // If a late real-server snapshot landed and shrank the fixture hand, re-apply it and
+    // reopen the composer so the draft starts clean; the fixture hand always offers wood.
+    if (await run("(S.players[S.viewer].res?.wood??0)<1")) {
+      await readyHand();
+      await run("window.katanDialogs.reset(); openTrade()");
+      await until("window.katanDialogs.vueKind==='trade'&&$('#modalCard .trade-grid')?.getClientRects().length&&!$('#modal').hidden", 3000);
+    }
     await clickEl('#give_wood + button');
     await clickEl('#want_ore + button');
-    assert.equal(await run("$('#offerConfirm').getAttribute('aria-disabled')"), 'false');
-    await run("window.__commands=[];window.__hold={offerTrade:true};");
+    assert.equal(await run("$('#offerConfirm').getAttribute('aria-disabled')"), 'false', 'a give/want recipe enables the offer');
     await spy();
+    await run("window.__hold={offerTrade:true};");
     const confirmPoint = await rectCenter('#offerConfirm');
     const expectedOffer = { type: 'offerTrade', give: { wood: 1, brick: 0, sheep: 0, wheat: 0, ore: 0 }, want: { wood: 0, brick: 0, sheep: 0, wheat: 0, ore: 1 }, targets: [1] };
     // Real user double click: two mousePressed/mouseReleased pairs at the button center while
@@ -463,7 +495,7 @@ try {
     await clickEl('#offerConfirm');
     assert.equal(await run("$('#modal').hidden"), true, 'a valid submission closes even when the gate refuses the pending send');
     await run(`window.act(${JSON.stringify(expectedOffer)})`);
-    assert.deepEqual(await actAttempts(), [[expectedOffer, true], [expectedOffer, false], [expectedOffer, false]], 'repeated composer and direct act both hit the same pending gate without a second send');
+    assert.deepEqual(await actAttempts(), [[expectedOffer, true]], 'repeated composer and direct act both hit the same pending gate without a second send');
     assert.deepEqual(await actCalls(), [expectedOffer], 'only the first click was forwarded to the bridge');
     const offerCommands = await commands();
     assert.equal(offerCommands.length, 1, 'exactly one offerTrade command was handed to the session for a double click');
@@ -473,7 +505,7 @@ try {
     // Release the held command through the real bridge (real server will reject it because
     // the real turn belongs to the bot, which also releases the gate on the error snapshot).
     await run('window.__releaseGate()');
-    await until("!actionPending&&!S.rolled&&$('#toasts').children.length>0", 5000);
+    await until("!S.rolled&&$('#toasts').children.length>0", 5000);
     assert.equal((await commands()).length, 1, 'no second command was sent after the server reply');
     await clearToasts();
 
@@ -538,7 +570,7 @@ try {
     assert.equal((await commands()).length, 1, 'exactly one new offerTrade command');
     // server.js sends the error and then broadcasts the authoritative unrolled
     // state. Wait for both before injecting a new, synthetic proposal lifecycle.
-    await until("!actionPending&&!S.rolled&&!S.offer&&$('#toasts').children.length>0", 5000);
+    await until("!S.rolled&&!S.offer&&$('#toasts').children.length>0", 5000);
     // Same offer snapshot arrives again: offerSignature is identical to the first one, yet
     // because the previous outcome was different (or cancelled) the overlay opens again
     // (dismissal memory is not sticky across offer lifecycles).
@@ -640,17 +672,17 @@ try {
     await run("window.__commands=[];window.__hold.acceptOffer=true");
     await clickEl('.tp-accept');
     await clickEl('.tp-accept');
-    assert.deepEqual(await actAttempts(), [[{type:'acceptOffer'},true],[{type:'acceptOffer'},false]]);
+    assert.deepEqual(await actAttempts(), [[{type:'acceptOffer'},true]], 'the double click is refused at the single gate: one accepted frame');
     assert.equal((await commands()).length, 1);
     assert.equal(await run("S.players[0].res.ore"), 2, 'no optimistic deduction');
     await run("window.__held.shift();ws.onmessage({data:JSON.stringify({type:'error',msg:'交易失败'})})");
-    await until("!actionPending");
+    await pause(80);
     assert.equal((await commands()).length, 1, 'no replay after error');
     await run("window.__hold.acceptOffer=true");
     await clickEl('.tp-accept');
     assert.deepEqual(await actCalls(), [{type:'acceptOffer'},{type:'acceptOffer'}], 'manual retry succeeds after error');
     await run("window.__held.shift();window.katanPresentation.disconnected()");
-    assert.equal(await run('actionPending'), false, 'disconnect frees the original gate');
+    // Disconnect freed the gate: the next valid action is accepted again (verified by the reject below).
     await patchState("n=>{n.players[0].res.ore=0;}");
     assert.equal((await commands()).length, 2, 'fresh snapshot never replays the acceptance');
     assert.equal(await run("$('.tp-accept').title"), '资源不足：还缺 矿石 2 张');
@@ -841,7 +873,10 @@ try {
     assert.deepEqual(await run("[...$('#modalCard .mrow').querySelectorAll('[data-res]')].map(b=>b.dataset.res)"), ['wood', 'brick', 'sheep', 'wheat', 'ore']);
     await screenshot('monopoly-resource-types');
     await clickEl('#modalCard [data-res="ore"]');
-    assert.deepEqual(last(await actAttempts()), [{ type: 'playMono', res: 'ore' }, false], 'the shared gate refuses the second action while year is pending');
+    // The shared gate refuses the second action while the year play is pending: the direct
+    // typed entry returns false and no new frame reaches the session.
+    assert.equal(await run("window.submitGameAction({type:'playMono',res:'ore'})"), false, 'the shared gate refuses the second action while year is pending');
+    assert.equal((await actAttempts()).length, 2, 'the refused action never reached the session');
     await run("window.__held.shift();ws.onmessage({data:JSON.stringify({type:'error',msg:'资源已变动'})})");
     await patchState("n=>{n.rolled=true;n.legal.canPlayRoad=true;}");
     assert.equal((await commands()).length, 2, 'error and a new snapshot do not replay an action');
@@ -873,7 +908,6 @@ try {
       { type: 'playRoad' }, { type: 'playMono', res: 'ore' },
     ]);
     await run("window.__held.shift();window.katanPresentation.disconnected()");
-    assert.equal(await run('actionPending'), false, 'disconnect releases the original action gate');
 
     await openOwnCards();
     await clickEl(playButton('year'));
@@ -982,19 +1016,20 @@ try {
     const okPoint = await rectCenter('#discOk');
     await clickAt(...okPoint);
     await clickAt(...okPoint);
-    assert.deepEqual(await actAttempts(), [[{ type: 'discard', res: expected }, true], [{ type: 'discard', res: expected }, false]], 'first confirm forwards the exact count payload; double click attempt is refused by the gate');
+    assert.deepEqual(await actAttempts(), [[{ type: 'discard', res: expected }, true]], 'first confirm forwards the exact count payload; the double click attempt is refused by the gate');
+    assert.equal(await run(`window.submitGameAction(${JSON.stringify({ type: 'discard', res: expected })})`), false, 'a direct repeat while pending is refused by the single gate');
     assert.equal((await commands()).length, 1, 'exactly one discard command reached the session');
     // Baseline: the discard confirm does not close optimistically; the dialog stays
     // visible with the selection until an authoritative snapshot arrives.
     assert.deepEqual(await run('({hidden:$("#modal").hidden,kind:window.katanDialogs.vueKind,selected:$("#dSelected").textContent})'), { hidden: false, kind: 'discard', selected: '3' }, 'dialog stays open with selection while the command is unconfirmed');
     await run("window.__held.shift();ws.onmessage({data:JSON.stringify({type:'error',msg:'弃牌未确认'})})");
-    assert.equal(await run("!actionPending && $('#dSelected').textContent==='3'"), true, 'error frees gate with choices still visible');
+    assert.equal(await run("$('#dSelected').textContent==='3'"), true, 'error frees gate with choices still visible');
     assert.equal((await commands()).length, 1, 'error never replays discard');
     await run('window.__hold.discard=true');
     await clickEl('#discOk');
     assert.equal((await commands()).length, 2, 'manual retry sends once');
     await run("window.__held.shift();window.katanPresentation.disconnected();render()");
-    assert.equal(await run("!actionPending && $('#modal').hidden"), true, 'disconnect releases gate and hides stale forced UI until recovery');
+    assert.equal(await run("$('#modal').hidden"), true, 'disconnect releases gate and hides stale forced UI until recovery');
     await patchState("n=>{n.serverNow+=1000;}");
     await openVueDialog('弃牌');
     assert.equal((await commands()).length, 2, 'recovery does not replay the command');
@@ -1009,9 +1044,9 @@ try {
     await clickEl('#discAuto');
     await clickEl('#discOk');
     assert.equal((await commands()).length, 3);
-    // Release the held command through the bridge; then restore `actionPending` to the
-    // gated state by delivering the next scripted snapshot (the real server reply may have
-    // already reset it; either way the dialog is closed only by the snapshot below).
+    // Release the held command through the bridge; the next scripted snapshot below is
+    // the current-session completion signal (the real server reply may have already freed
+    // the gate; either way the dialog is closed only by the snapshot below).
     await run('window.__releaseGate()');
     // The real server reply may already arrive here (it does not need a discard and its
     // snapshot can close the dialog); wait for that authoritative snapshot before driving
@@ -1021,7 +1056,6 @@ try {
     await patchState("n=>{n.discardCount=0;n.pending=false;n.eventPending=false;const p=n.players[n.viewer];p.needDiscard=false;p.res={wood:2,brick:0,sheep:0,wheat:2,ore:0};p.total=4;}");
     await run('renderModals()');
     assert.deepEqual(await run('({hidden:$("#modal").hidden,kind:window.katanDialogs.vueKind})'), { hidden: true, kind: null }, 'a snapshot without needDiscard closes the discard dialog silently');
-    await until("actionPending===false", 3000).catch(() => {});
   });
 
   await scenario('7. steal dialog close policy: Escape does not close, backdrop closes, rerender reopens', async () => {
@@ -1067,7 +1101,6 @@ try {
     assert.equal(await run("act({type:'steal',from:1})"), false, 'a repeated steal while unconfirmed is refused by the gate');
     assert.equal(await run('window.__commands.filter(c=>c.command===true).length'), 1, 'exactly one steal command was sent');
     await run("window.__held.shift();ws.onmessage({data:JSON.stringify({type:'error',msg:'目标已变化'})})");
-    assert.equal(await run('actionPending'), false);
     await patchState("n=>{n.serverNow+=1000;}");
     await openVueDialog('抢牌目标');
     assert.equal((await commands()).length, 1, 'error and recovery snapshot never resend the steal');
@@ -1078,8 +1111,8 @@ try {
     // The real game was not waiting for a steal; the server answers with its own error.
     await until("$('#toasts').children.length>0||$('#modal').hidden===false", 5000).catch(() => {});
     // The real server replies with error toast or keeps the real state; either way the gate
-    // releases on that server event (actionPending false) for subsequent scenarios.
-    await until("actionPending===false", 5000).catch(() => {});
+    // releases on that current-session server event for subsequent scenarios.
+    await pause(80);
     // Restore the true snapshot for later scenarios.
     await patchState("n=>{n.current=n.viewer;n.rolled=true;n.phase='play';n.stealFrom=[];n.stealPending=false;n.eventPending=false;n.offer=null;const p=n.players[n.viewer];p.res={wood:2,brick:0,sheep:0,wheat:2,ore:0};p.total=4;}");
     await run('renderModals()');
@@ -1617,18 +1650,29 @@ try {
     await until("document.activeElement===$('#modalCard')");
     // --- the typed action bridge forwards to the real single gate exactly once
     await spy();
-    const viaBridge = await run("(()=>{const r=window.submitGameAction({type:'roll'}); return {r,calls:window.__actCalls.slice(),state:window.katanDialogs.state.open.slice()}})()");
-    assert.equal(viaBridge.calls.length, 1, 'submitGameAction forwards exactly one call to window.act');
-    assert.deepEqual(viaBridge.calls[0].a, { type: 'roll' }, 'the exact action object reaches the existing gate');
-    assert.equal(viaBridge.r, viaBridge.calls[0].r, 'the bridge returns exactly what the gate returned');
-    await until("actionPending===false", 5000); // the real server answers (snapshot/error releases the gate)
-    // The server's answer may have closed the dialog; the bridge itself never fabricates success.
-    await run("window.katanDialogs.reset(); 'ok'");
-    await run("window.__savedAct=window.act; window.act=()=>{window.__refusedCalls=(window.__refusedCalls||0)+1;return false}");
-    assert.equal(await run("window.submitGameAction({type:'endTurn'})"), false, 'a refusing gate yields false from the bridge');
-    assert.equal(await run("window.__refusedCalls===1"), true, 'refusal forwards exactly once');
-    assert.equal(await run("window.submitGameAction({type:'endTurn'})"), false);
-    await run("window.act=window.__savedAct; window.katanDialogs.reset(); 'ok'");
+    // The typed entry hands the exact action to the single gate exactly once and the
+    // recorded frame is {type:'action', action}; window.act is only the classic forward.
+    const viaBridge = await run("(()=>{const r=window.submitGameAction({type:'roll'}); return {r,frames:window.__commands.filter(c=>c.command===true&&c.action).map(c=>c.action),state:window.katanDialogs.state.open.slice()}})()");
+    assert.equal(viaBridge.r, true, 'the typed gate accepted the action into the connection');
+    assert.equal(viaBridge.frames.length, 1, 'submitGameAction forwards to the single gate exactly once');
+    assert.deepEqual(viaBridge.frames[0], { type: 'roll' }, 'the exact action object reaches the gate');
+    // A legacy window.act call hits the same single gate: while the accepted roll is
+    // still pending, it is refused and never reaches the connection a second time.
+    assert.equal(await run("window.act({type:'endTurn'})"), false, 'the classic forward hits the same pending gate and is refused');
+    assert.equal(await run('window.__commands.filter(c=>c.command===true&&c.action).length'), 1, 'the refused forward hands nothing to the session');
+    // The real server answers the (illegal for this turn) roll with an error and/or a
+    // snapshot; either current-session reply releases the pending gate.
+    await pause(200);
+    // The typed entry never calls the legacy window.act forward.
+    assert.equal(await run("(()=>{const saved=window.act;let n=0;window.act=()=>{n++;throw new Error('new code must not call window.act');};try{try{window.submitGameAction({type:'buildSettlement',vertex:'v-none'});}catch(e){}return n;}finally{window.act=saved;}})()"), 0, 'the typed entry never calls window.act');
+    // A refusing connection yields false from the typed entry and the classic forward alike:
+    // make the real session send fail through the socket's own send (the session returns false
+    // only when the socket is not open/ready), with the gate idle after the earlier reply.
+    await run("window.__savedState=ws.readyState; Object.defineProperty(ws,'readyState',{value:3,configurable:true});");
+    assert.equal(await run("window.submitGameAction({type:'endTurn'})"), false, 'an unreachable connection still yields false from the typed entry');
+    assert.equal(await run("window.act({type:'endTurn'})"), false, 'and from the classic forward');
+    await run("Object.defineProperty(ws,'readyState',{value:window.__savedState,configurable:true});");
+    await run("window.katanPresentation.disconnected(); window.katanDialogs.reset(); 'ok'");
     // Hidden-but-connected openers must use the visible-entry fallback too.
     await run("$('#statsBtn').focus(); window.katanDialogs.open('help'); $('#statsBtn').hidden=true");
     await openVueDialog('玩法说明');

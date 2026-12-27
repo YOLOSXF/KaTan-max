@@ -7,7 +7,8 @@ const game = await loadFrontend('../test/development-entry.js')
 function start(t, kind = 'cards') {
   const original = globalThis.window
   const calls = []
-  globalThis.window = { act(action) { calls.push(action); return false } }
+  if (!globalThis.window) globalThis.window = {}
+  const gate = game.installActionGate(action => { calls.push(structuredClone(action)); game.releaseGameAction(); return true }, () => {})
   const bridge = game.installDialogBridge()
   const state = {
     id: 'A', turn: 2, phase: 'play', current: 0, viewer: 0, rolled: false,
@@ -18,7 +19,7 @@ function start(t, kind = 'cards') {
   game.setSnapshot(state)
   const detach = game.attachDialogHost({ show() {} })
   bridge.open(kind)
-  t.after(() => { detach(); game.setSnapshot(null); globalThis.window = original })
+  t.after(() => { detach(); game.setSnapshot(null); gate(); globalThis.window = original })
   return { bridge, state, calls }
 }
 
@@ -36,7 +37,7 @@ test('development: eligible before and after roll with an older copy; current ev
   cards.play('knight')
   state.rolled = true
   cards.play('road')
-  assert.deepEqual(calls, [{ type: 'playKnight' }, { type: 'playRoad' }])
+  assert.deepEqual(calls, [{ type: 'action', action: { type: 'playKnight' } }, { type: 'action', action: { type: 'playRoad' } }])
   const checks = [
     [{ eventPending: true }, 'knight', '先完成当前事件'],
     [{ roadBuildLeft: 1 }, 'knight', '先完成当前事件'],
@@ -75,14 +76,14 @@ test('development: exactly two bank cards, same type in stock, recheck before su
   assert.deepEqual(calls, [])
   state.bank.wood = 2
   assert.equal(card.submitYear(), '')
-  assert.deepEqual(calls, [{ type: 'playYear', r1: 'wood', r2: 'wood' }])
+  assert.deepEqual(calls, [{ type: 'action', action: { type: 'playYear', r1: 'wood', r2: 'wood' } }])
 })
 
 test('development: monopoly requests a resource type; invalidated identity, new snapshot and reconnect never replay', t => {
   const { state, calls } = start(t, 'mono')
   const card = game.createDevelopment('mono')
   assert.equal(card.submitMono('ore'), '')
-  assert.deepEqual(calls, [{ type: 'playMono', res: 'ore' }])
+  assert.deepEqual(calls, [{ type: 'action', action: { type: 'playMono', res: 'ore' } }])
   game.setSnapshot(null)
   assert.ok(card.submitMono('ore'))
   game.setSnapshot({ ...state, viewer: -1, cards: null })
@@ -108,5 +109,5 @@ test('development: mixed year picks keep click order and reject after the second
   assert.deepEqual(calls, [], 'no partial or reordered command is sent after the stock shrinks')
   state.bank.brick = 1
   assert.equal(card.submitYear(), '')
-  assert.deepEqual(calls, [{ type: 'playYear', r1: 'wood', r2: 'brick' }], 'the payload preserves the first/second pick')
+  assert.deepEqual(calls, [{ type: 'action', action: { type: 'playYear', r1: 'wood', r2: 'brick' } }], 'the payload preserves the first/second pick')
 })
