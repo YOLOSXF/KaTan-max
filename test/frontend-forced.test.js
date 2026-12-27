@@ -8,7 +8,8 @@ const opponent = {name: 'Guest', color: 'blue', total: 8, needDiscard: true, get
 function setup(t) {
   const calls = [], shown = []
   const original = globalThis.window
-  globalThis.window = {act(action) { calls.push(action); return true }}
+  if (!globalThis.window) globalThis.window = {}
+  const gate = game.installActionGate(action => { calls.push(structuredClone(action)); game.releaseGameAction(); return true }, () => {})
   const bridge = game.installDialogBridge()
   const detach = game.attachDialogHost({show(kind) { shown.push(kind) }})
   const initial = {id: 'G', turn: 3, phase: 'play', viewer: 0, current: 0, stealFrom: [],
@@ -19,7 +20,7 @@ function setup(t) {
     game.setSnapshot(next)
     bridge.renderForced(next)
   }
-  t.after(() => { bridge.reset(); detach(); game.setSnapshot(null); globalThis.window = original })
+  t.after(() => { bridge.reset(); detach(); game.setSnapshot(null); gate(); globalThis.window = original })
   return {bridge, calls, shown, initial, patch}
 }
 
@@ -52,7 +53,7 @@ test('forced: reconcile private keys, changed quota, exact payload and stale sel
   assert.match(model.submit(), /取消 1 张/)
   model.toggle('wood-1')
   assert.equal(model.submit(), '')
-  assert.deepEqual(calls, [{type:'discard',res:res(1,1)}])
+  assert.deepEqual(calls, [{type:'action',action:{type:'discard',res:res(1,1)}}])
   patch({...initial, players:[{...initial.players[0], needDiscard:false},opponent]})
   patch(initial)
   assert.ok(model.submit())
@@ -78,7 +79,7 @@ test('forced: only server targets, stale target/seat/game, disconnect, recovery 
   const recovered = game.createStealSelection()
   assert.equal(recovered.steal(1), true)
   assert.equal(bridge.vueKind, null)
-  assert.deepEqual(calls, [{type:'steal',from:1}])
+  assert.deepEqual(calls, [{type:'action',action:{type:'steal',from:1}}])
   patch({...initial,viewer:-1})
   assert.equal(bridge.vueKind, null)
   patch({...initial,id:'B'})

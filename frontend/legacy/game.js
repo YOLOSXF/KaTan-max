@@ -30,7 +30,7 @@ const BUILD_ART = {
   buyDev: { icon:'/assets/ui/build-dev-icon.webp', card:'/assets/ui/build-dev.webp', alt:'发展卡建造成本：羊毛 1、小麦 1、矿石 1' },
 };
 const buildIcon = mode => `<img class="build-icon" src="${BUILD_ART[mode]?.icon || ''}" alt="" width="22" height="22" draggable="false">`;
-let actionPending = false, lastDiceStamp = null, pendingBuild = null;
+let lastDiceStamp = null, pendingBuild = null;
 let buildPreviewTimer = 0, buildPreviewFor = null, buildPress = null, buildLongPress = null;
 const DICE_MIN_ROLL_MS = 700, DICE_REMOTE_ROLL_MS = 650, DICE_SETTLE_MS = 480,
   DICE_RESULT_HOLD_MS = 350, DICE_RETURN_MS = 320, DICE_WAIT_TIMEOUT_MS = 8000,
@@ -97,7 +97,9 @@ function beforeSnapshot(previous, next) {
   const keepProduction = !!(productionFx && previous && previous.id === next.id && previous.viewer === next.viewer
     && productionFx.gameId === next.id && productionFx.diceWhen === next.dice?.when && next.winner == null);
   if (!keepProduction) cancelResourceMotion();
-  actionPending = false;
+  // A new state for the current session releases the pending action through the
+  // typed gate; an accepted roll's optimistic dice motion is consumed once here.
+  if (window.katanActions?.takeLocalRoll()) startDiceMotion({ local: true, rollMs: DICE_MIN_ROLL_MS });
   const dialogs = window.katanDialogs;
   dialogs?.sync(previous, next);
   if (previous && (previous.id !== next.id || previous.current !== next.current || next.eventPending)) {
@@ -127,7 +129,7 @@ function presentRoom(r) {
   }
 }
 function presentError(message) {
-  actionPending = false;
+  window.katanActions?.release();
   window.katanSettlement.restartFailed();
   stopDiceMotion(true);
   cancelResourceMotion();
@@ -137,18 +139,30 @@ function disconnected() {
   window.katanDialogs.suspendForced();
   stopDiceMotion(true);
   cancelResourceMotion();
-  actionPending = false;
+  window.katanActions?.release();
   window.katanSettlement.restartFailed();
 }
 
 function send(obj) { return window.katanBridge.send(obj); }
-function act(a) {
-  if (actionPending) return false;
-  const localRoll = a?.type === 'roll' && !actionReason('roll') && !prefersReducedMotion();
-  actionPending = send({ type: 'action', action: a });
-  if (actionPending && localRoll) startDiceMotion({ local: true, rollMs: DICE_MIN_ROLL_MS });
-  return actionPending;
+// Classic local-roll legality (no reduction of ambient motion) is decided here,
+// at the game layer; the typed gate only notifies an accepted roll.
+function localRollMotion(armed) {
+  if (armed !== true) return;
+  if (!actionReason('roll') && !prefersReducedMotion()) startDiceMotion({ local: true, rollMs: DICE_MIN_ROLL_MS });
 }
+// The legacy entry only forwards to the typed action gate; there is no second
+// pending flag here. A refused or failed action returns false unchanged.
+function act(a) {
+  if (typeof window.submitGameAction !== 'function') return false;
+  return window.submitGameAction(a) === true;
+}
+// Classic game-layer hooks consumed by the typed gate's session adapter: it
+// notifies an accepted roll, and beforeSnapshot consumes the armed motion once.
+window.katanActions = {
+  release() { window.katanBridge.releaseAction(); },
+  localRoll(armed) { localRollMotion(armed); },
+  takeLocalRoll() { return window.katanBridge.takeLocalRoll() === true; },
+};
 
 /* ---------- 对局 ---------- */
 function showGame() {

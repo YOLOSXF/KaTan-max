@@ -9,6 +9,9 @@ import {
 import { actionTimerDisplay, displayServerNow, gameDurationDisplay, recordClockSnapshot } from '../state/clock'
 import { createSession } from '../transport/session'
 import { copyCurrentInviteLink } from '../share'
+import {
+  disconnected as actionsDisconnected, installActionGate, messageActions, releaseGameAction, resetActions, takeLocalRoll,
+} from '../state/actions'
 import type { GameAction, GameSnapshot } from '../types/game'
 import type { ClientMessage, PublicRoom, ServerMessage } from '../types/protocol'
 import type { DialogCloseReason, DialogKind, DialogState } from '../state/dialogs'
@@ -23,6 +26,8 @@ interface Presentation {
   toast(message: string): void
   /** Focus a visible operation entry when a closing dialog's opener is no longer usable. */
   focusOperationEntry?(): void
+  /** Current-session completion signal delivered before presentation hooks. */
+  beforeActions?(kind: 'state' | 'error'): void
 }
 
 /**
@@ -58,8 +63,14 @@ export interface DialogWindowBridge {
 declare global {
   interface Window {
     katanPresentation: Presentation
-    /** Existing single action gate defined by the classic game script (resolved at call time). */
+    /** Legacy compatibility forward installed by the classic game script; only forwards to the typed gate. */
     act(action: GameAction): boolean
+    /** Classic game-layer hooks for the typed action gate (classic script owns local-roll legality). */
+    katanActions: {
+      release(): void
+      takeLocalRoll(): boolean
+      localRoll(armed: boolean): void
+    }
     send(command: ClientMessage): boolean
     katanDialogs: DialogWindowBridge
     katanSettlement: {
@@ -79,9 +90,13 @@ export function sendCommand(command: ClientMessage) {
 }
 
 function showRoom(next: PublicRoom) {
-  if (!next.started && snapshot.value) {
-    window.katanPresentation.resetGame()
-    setSnapshot(null)
+  if (!next.started) {
+    // Back in the waiting room: clear any pending action without replaying it.
+    resetActions()
+    if (snapshot.value) {
+      window.katanPresentation.resetGame()
+      setSnapshot(null)
+    }
   }
   setRoom(next)
   window.katanPresentation.showRoom(next)
@@ -89,6 +104,12 @@ function showRoom(next: PublicRoom) {
 
 function onMessage(message: ServerMessage) {
   const view = window.katanPresentation
+  // The current session's message reaches the action lifecycle first; bot
+  // progress is not a completion signal and is skipped.
+  if (message.type === 'state' || message.type === 'error') {
+    view.beforeActions?.(message.type)
+    messageActions(message)
+  }
   switch (message.type) {
     case 'joined':
     case 'room':
@@ -127,6 +148,8 @@ export function installLegacyBridge() {
     },
     onDisconnect() {
       clearBotProgress()
+      // Release the pending action and the armed roll before presentation clears motion.
+      actionsDisconnected()
       window.katanPresentation.disconnected()
     },
     onNotice: message => window.katanPresentation.toast(message),
@@ -147,6 +170,10 @@ export function installLegacyBridge() {
     showRoom,
     katanBridge: {
       send: session.send, notifySnapshot, playerColor,
+      // Typed gate lifecycle hooks for the classic presentation: release the
+      // pending action (error/disconnect/state) and consume the once-armed roll.
+      releaseAction: () => releaseGameAction(),
+      takeLocalRoll: () => takeLocalRoll(),
       actionTimerDisplay, displayServerNow, gameDurationDisplay, turnActionReason,
       beginProduction, arriveProduction, clearProduction, displayTotal, displayOwnRes,
     },
@@ -159,8 +186,25 @@ export function installLegacyBridge() {
     toast: message => window.katanPresentation.toast(message),
     copyLink: () => { void copyCurrentInviteLink() },
   }
+  // One typed action gate for this session, installed here so it exists before
+  // the classic scripts load and before resume. The real session.send delivers
+  // the command; the classic game layer decides local-roll legality (the gate
+  // only notifies an accepted roll). New code never calls window.act; the
+  // legacy window.act forward installed by the classic script calls the typed
+  // gate. Disposing (startup failure / app unmount) clears the pending state.
+  actionGateDisposer = installActionGate(command => session.send(command) === true, () => {
+    window.katanActions?.localRoll(true)
+  })
   return session
 }
+
+let actionGateDisposer: (() => void) | undefined
+/** Dispose the installed gate when the page tears down (startup failure / app unmount). */
+export function disposeActionBridge() {
+  actionGateDisposer?.()
+  actionGateDisposer = undefined
+}
+
 
 /**
  * Installed explicitly by main.ts BEFORE the classic scripts load (nothing

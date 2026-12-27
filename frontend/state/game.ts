@@ -1,6 +1,7 @@
 import { computed, ref, shallowRef, triggerRef } from 'vue'
 import type { BotPhase, BotProgress, BotTool, GameSnapshot, OwnPlayer, ProductionGrant, Resource, Resources } from '../types/game'
 import type { ConnectionStatus, PublicRoom } from '../types/protocol'
+import { releaseGameAction } from './actions'
 
 // Keep the server projection as plain data. The Canvas and Vue read the same
 // objects, and a viewer without private fields never gets a synthetic hand.
@@ -22,6 +23,9 @@ export function setConnection(status: ConnectionStatus) {
 }
 
 export function setSnapshot(next: GameSnapshot | null) {
+  // A new state for the current session is the completion signal that frees
+  // the single pending action gate supplied by the module.
+  releaseGameAction()
   const previous = snapshot.value
   if (!next || next.id !== previous?.id || next.winner != null) clearBotProgress()
   if (!next || next.id !== previous?.id || next.viewer !== previous.viewer
