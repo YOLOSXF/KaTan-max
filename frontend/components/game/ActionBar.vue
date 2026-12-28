@@ -182,7 +182,16 @@ onMounted(() => {
   // bindDockHover is bound once, by the dock that owns the .abtn items (the
   // hand tray binds itself the same way) and disposed with this component.
   const dock = document.getElementById('actionbar')
-  if (dock) dockDispose = bindDockHover(dock, '.abtn')
+  if (dock) {
+    dockDispose = bindDockHover(dock, '.abtn')
+    // Listen on the stable footer host itself: no extra layout wrapper is
+    // inserted between the footer's flex/grid style and its action items.
+    dock.addEventListener('pointerover', onPointerOver)
+    dock.addEventListener('pointerout', onPointerOut)
+    dock.addEventListener('focusin', onFocusIn)
+    dock.addEventListener('focusout', onFocusOut)
+    dock.addEventListener('pointerdown', onPointerDown)
+  }
   document.addEventListener('pointermove', onPointerMove, { passive: true })
   document.addEventListener('pointerup', onPointerUp, { passive: true })
   document.addEventListener('pointercancel', onPointerCancel, { passive: true })
@@ -197,6 +206,14 @@ onBeforeUnmount(() => {
   markActionBarMounted(false)
   press = null
   disposeBuildPreviewController(preview)
+  const dock = document.getElementById('actionbar')
+  if (dock) {
+    dock.removeEventListener('pointerover', onPointerOver)
+    dock.removeEventListener('pointerout', onPointerOut)
+    dock.removeEventListener('focusin', onFocusIn)
+    dock.removeEventListener('focusout', onFocusOut)
+    dock.removeEventListener('pointerdown', onPointerDown)
+  }
   dockDispose?.()
   dockDispose = null
   document.removeEventListener('pointermove', onPointerMove)
@@ -210,8 +227,6 @@ onBeforeUnmount(() => {
 })
 </script>
 <template>
-  <div class="actionbar-inner" @pointerover="onPointerOver" @pointerout="onPointerOut"
-    @focusin="onFocusIn" @focusout="onFocusOut" @pointerdown="onPointerDown">
   <BuildPreview />
   <template v-if="view.branch === 'over'">
     <span class="waitmsg">本局冠军 <b v-if="view.winner" :style="{ color: playerNameColor(view.winner.color) }">{{ view.winner.name }}</b> · {{ view.winner?.vp }} 分</span>
@@ -237,5 +252,4 @@ onBeforeUnmount(() => {
     <button class="btn abtn end-btn" type="button" :aria-disabled="reasons.endTurn ? 'true' : 'false'"
       :data-disabled-reason="reasons.endTurn || undefined" :title="reasons.endTurn || undefined" @click="activate('endTurn')"><span class="action-name">结束回合 <svg class="icon" viewBox="0 0 24 24" aria-hidden="true" v-html="ICONS.end" /></span><span class="cost">交给下一位</span></button>
   </template>
-  </div>
 </template>
