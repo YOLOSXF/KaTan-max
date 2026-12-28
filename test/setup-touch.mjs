@@ -1,6 +1,17 @@
 import assert from 'node:assert/strict'
-import { once } from 'node:events'
+import { on, once } from 'node:events'
 import WebSocket from 'ws'
+
+export async function receiveHostMessage(host, type) {
+  const signal = AbortSignal.timeout(5000)
+  // Keep listening between frames, even if ws emits several in one socket read.
+  for await (const [bytes] of on(host, 'message', { signal, close: ['close'] })) {
+    const msg = JSON.parse(bytes)
+    assert.notEqual(msg.type, 'error', msg.msg)
+    if (msg.type === type) return msg
+  }
+  throw new Error(`Host socket closed before receiving ${type}`)
+}
 
 // One temporary room. The host plays over a second socket, while the browser
 // uses the actual canvas, Vue controls and session as the non-first seat.
@@ -18,14 +29,7 @@ export async function checkSecondSeat({ origin, call, run, until, viewport, tap,
   try {
     const { code } = JSON.parse((await once(creator, 'message', { signal: AbortSignal.timeout(5000) }))[0])
     host = new WebSocket(endpoint + '?name=Host&room=' + code)
-    const receive = async type => {
-      const signal = AbortSignal.timeout(5000)
-      while (true) {
-        const msg = JSON.parse((await once(host, 'message', { signal }))[0])
-        assert.notEqual(msg.type, 'error', msg.msg)
-        if (msg.type === type) return msg
-      }
-    }
+    const receive = type => receiveHostMessage(host, type)
     await receive('joined')
     await viewport(390, 844, true)
     await call('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] })
