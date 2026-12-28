@@ -1,5 +1,6 @@
-import { reactive, shallowRef } from 'vue'
+import { reactive } from 'vue'
 import type { GameAction, GameSnapshot } from '../types/game'
+import { activeSeat } from './game'
 import { submitGameAction } from './actions'
 
 export type PickMode = 'road' | 'settlement' | 'city' | null
@@ -55,7 +56,7 @@ export function targets(state: GameSnapshot | null, mode: PickMode = null): Boar
   const legal = state.legal
   if (!legal) return t
   if (state.phase === 'setup' && 'setupPlayer' in legal) {
-    if (legal.setupPlayer === state.viewer) {
+    if (activeSeat(state) === state.viewer) {
       if (legal.kind === 'settlement') legal.setup.forEach(id => t.verts.add(id))
       else legal.setup.forEach(id => t.edges.add(id))
     }
@@ -97,7 +98,7 @@ export function boardAction(state: GameSnapshot | null, hit: BoardHit, mode: Pic
   const legal = state.legal
   if (!legal) return null
   if (state.phase === 'setup') {
-    if (!('setupPlayer' in legal) || legal.setupPlayer !== state.viewer || !legal.setup.includes(hit.id)) return null
+    if (!('setupPlayer' in legal) || activeSeat(state) !== state.viewer || !legal.setup.includes(hit.id)) return null
     if (legal.kind === 'settlement' && hit.kind === 'vert' && (!mode || mode === 'settlement')) {
       return { target: { kind: 'vert', id: hit.id }, label: '在此安放村庄', action: { type: 'placeSettlement', vertex: hit.id } }
     }
@@ -132,13 +133,6 @@ export function boardAction(state: GameSnapshot | null, hit: BoardHit, mode: Pic
   return null
 }
 
-function modeForSetting(setting: Pending['setting']): PickMode {
-  if (setting === 'free-road' || setting === 'paid-road') return 'road'
-  if (setting === 'city') return 'city'
-  if (setting === 'settlement' || setting === 'setup-settlement') return 'settlement'
-  return null
-}
-
 function validMode(state: GameSnapshot | null, mode: Exclude<PickMode, null>): boolean {
   if (!state || !state.legal) return false
   if (state.phase === 'setup') {
@@ -162,9 +156,9 @@ type Pending = PendingTarget & {
   turn: number
   actor: number
   phase: GameSnapshot['phase']
-  actionType: GameAction['type']
-  setting: 'setup-settlement' | 'setup-road' | 'free-road' | 'paid-road' | 'city' | 'settlement' | 'robber'
-  action: BoardAction
+  actionType: BoardAction['type']
+  freeRoad: boolean
+  mode: PickMode
 }
 
 type SelectionState = { mode: PickMode; pending: Pending | null; snapshot: GameSnapshot | null }
@@ -174,8 +168,17 @@ export interface BoardSelectionOptions {
   submit?: (action: GameAction) => boolean
 }
 
-function sameTarget(a: BoardHit, b: BoardHit) {
-  return a.kind === b.kind && a.id === b.id
+// A snapshot refresh and a tap on Confirm must agree about whose turn it is.
+// The action type distinguishes setup from play and building from upgrading.
+// A road can also change price without changing its action type or edge.
+function revalidate(state: GameSnapshot | null, pending: Pending): BoardAction | null {
+  if (!state || state.id !== pending.gameId || state.viewer !== pending.viewer
+      || state.turn !== pending.turn || state.phase !== pending.phase
+      || activeSeat(state) !== pending.actor) return null
+  const next = boardAction(state, pending.target, pending.mode)
+  if (!next || next.action.type !== pending.actionType) return null
+  if (next.action.type === 'buildRoad' && (state.roadBuildLeft > 0) !== pending.freeRoad) return null
+  return next.action
 }
 
 /**
@@ -192,16 +195,6 @@ export function createBoardSelection(options: BoardSelectionOptions = {}): Board
     ? { target: { kind: state.pending.target.kind, id: state.pending.target.id }, label: state.pending.label }
     : null
 
-  function sender(action: BoardAction): boolean {
-    try {
-      return submit(action)
-    } catch (error) {
-      // A throwing connection leaves the gate idle; the pending stays available
-      // for manual retry and the error surfaces unchanged.
-      throw error
-    }
-  }
-
   return {
     get mode() { return state.mode },
     get pending() { return publicPending() },
@@ -211,10 +204,7 @@ export function createBoardSelection(options: BoardSelectionOptions = {}): Board
         state.pending = null
         return
       }
-      if (!validMode(state.snapshot, mode)) {
-        state.mode = state.mode === mode ? null : state.mode
-        return
-      }
+      if (!validMode(state.snapshot, mode)) return
       state.mode = mode
       state.pending = null
     },
@@ -222,51 +212,25 @@ export function createBoardSelection(options: BoardSelectionOptions = {}): Board
       const current = state.snapshot
       if (!isBoardHit(hit)) return
       const derived = boardAction(current, hit, state.mode)
-      if (!derived || !current) {
-        if (!hit || typeof hit !== 'object') state.pending = null
-        return
-      }
+      if (!derived || !current) return
       if (!confirmFirst) {
         // Desktop: the same derived action is submitted directly; the mode stays.
         state.pending = null
-        if (sender(derived.action)) return
+        submit(derived.action)
         return
       }
-      const setting: Pending['setting'] = current.phase === 'setup'
-        ? (derived.action.type === 'placeSettlement' ? 'setup-settlement' : 'setup-road')
-        : derived.action.type === 'moveRobber' ? 'robber'
-          : derived.action.type === 'buildCity' ? 'city'
-            : derived.action.type === 'buildSettlement' ? 'settlement'
-              : current.roadBuildLeft ? 'free-road' : 'paid-road'
       state.pending = {
-        target: { kind: hit.kind, id: hit.id }, label: derived.label,
+        target: derived.target, label: derived.label, mode: state.mode,
         gameId: current.id, viewer: current.viewer, turn: current.turn,
-        actor: current.phase === 'setup' ? (current.legal && 'setupPlayer' in current.legal ? current.legal.setupPlayer : current.current) : current.current,
-        phase: current.phase, actionType: derived.action.type, setting, action: derived.action,
+        actor: activeSeat(current), phase: current.phase, actionType: derived.action.type,
+        freeRoad: derived.action.type === 'buildRoad' && current.roadBuildLeft > 0,
       }
     },
     confirm() {
-      const pending = state.pending
-      if (!pending) return false
-      const current = state.snapshot
-      const derived = boardAction(current, pending.target, modeForSetting(pending.setting))
-      if (!current || !derived) { state.pending = null; return false }
-      // Re-derive from the latest snapshot and compare every recorded semantic.
-      const phaseMatches = current.phase === pending.phase
-      const settingMatches = phaseMatches && current.phase === 'setup'
-        ? derived.action.type === pending.actionType && pending.setting === (derived.action.type === 'placeSettlement' ? 'setup-settlement' : 'setup-road')
-        : pending.setting === 'robber' ? derived.action.type === 'moveRobber'
-          : derived.action.type === pending.actionType
-            && pending.setting === (derived.action.type === 'buildCity' ? 'city'
-              : derived.action.type === 'buildSettlement' ? 'settlement'
-                : current.roadBuildLeft > 0 ? 'free-road' : 'paid-road')
-      const valid = current.id === pending.gameId && current.viewer === pending.viewer
-        && current.turn === pending.turn && sameTarget(derived.target, pending.target)
-        && derived.label === pending.label && phaseMatches && settingMatches
-        && current.current === pending.actor && (!current.legal || !('setupPlayer' in current.legal) || current.legal.setupPlayer === pending.actor)
-      if (!valid) { state.pending = null; return false }
-      // Submit exactly the freshly derived action (the single gate refuses duplicates).
-      if (!sender(derived.action)) return false
+      if (!state.pending) return false
+      const action = revalidate(state.snapshot, state.pending)
+      if (!action) { state.pending = null; return false }
+      if (!submit(action)) return false
       state.pending = null
       return true
     },
@@ -290,28 +254,11 @@ export function createBoardSelection(options: BoardSelectionOptions = {}): Board
       }
       if (!next) return
       if (state.pending) {
-        const p = state.pending
-        const derived = boardAction(next, p.target, modeForSetting(p.setting))
-        const phaseOk = !!next && next.phase === p.phase
-        const setting = !next ? null : next.phase === 'setup'
-          ? (derived?.action.type === 'placeSettlement' ? 'setup-settlement' : derived?.action.type === 'placeRoad' ? 'setup-road' : null)
-          : derived?.action.type === 'moveRobber' ? 'robber'
-            : derived?.action.type === 'buildCity' ? 'city'
-              : derived?.action.type === 'buildSettlement' ? 'settlement'
-                : derived?.action.type === 'buildRoad' ? (next.roadBuildLeft > 0 ? 'free-road' : 'paid-road') : null
-        const actor = next ? (next.phase === 'setup' && next.legal && 'setupPlayer' in next.legal ? next.legal.setupPlayer : next.current) : null
-        const valid = !!next && phaseOk && !!derived
-          && derived.action.type === p.actionType && setting === p.setting
-          && next.id === p.gameId && next.viewer === p.viewer && next.turn === p.turn
-          && next.phase === p.phase && actor === p.actor && next.current === p.actor
-          && sameTarget(derived.target, p.target) && derived.label === p.label
-          // Anything that changes the rules mid-preview (event, discard, steal, offer) revokes it.
-          // A robber move is itself an event: allow it while needMoveRobber is true.
-          && (p.setting === 'robber'
-            ? !!next.needMoveRobber && !next.discardCount && !next.stealPending
-            : !next.eventPending && !next.discardCount && !next.stealPending && !next.needMoveRobber && !next.offer)
-          && (next.phase !== 'setup' || p.setting.startsWith('setup-'))
-        if (!valid) state.pending = null
+        // An incoming offer interrupts a build preview. Moving the robber
+        // is itself a forced event and remains valid while that move is due.
+        const interrupted = next.discardCount || next.stealPending ||
+          (state.pending.actionType !== 'moveRobber' && (next.eventPending || next.needMoveRobber || next.offer))
+        if (interrupted || !revalidate(next, state.pending)) state.pending = null
       }
       if (state.mode !== null && !validMode(next, state.mode)) {
         state.mode = null
@@ -332,7 +279,3 @@ export function createBoardSelection(options: BoardSelectionOptions = {}): Board
 // One selection instance for the page: the classic board adapter and (from T8)
 // the Vue components read and drive this same reactive object.
 export const boardSelection: BoardSelection = createBoardSelection()
-
-// Shallow holder so the bridge can read the latest canonical snapshot without
-// importing the startup layer (the adapter sets it on every reconcile).
-export const selectionSnapshot = shallowRef<GameSnapshot | null>(null)

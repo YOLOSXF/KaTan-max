@@ -1,4 +1,4 @@
-import { createApp, nextTick, type Component } from 'vue'
+import { createApp, nextTick, watch, type Component } from 'vue'
 import App from './App.vue'
 import HandTray from './components/game/HandTray.vue'
 import PlayerPanel from './components/game/PlayerPanel.vue'
@@ -95,6 +95,16 @@ async function start() {
   app.mount('#lobby')
   await loadClassic(gameUrl)
   await loadClassic(boardUrl)
+  // Canvas is outside Vue. Repaint local picks even when the pulse animation
+  // is disabled. The existing afterSnapshot hook already draws server updates.
+  panelDisposers.push(watch(
+    [() => boardBridge.mode, () => boardBridge.pending],
+    (_value, _previous, onCleanup) => {
+      const frame = requestAnimationFrame(() => window.drawBoard())
+      onCleanup(() => cancelAnimationFrame(frame))
+    },
+    { flush: 'post' },
+  ))
   // Vue owns the header contents (room code, banner, single stable #turnTimer,
   // connection label and controls) and the board caption (#boardSubtitle +
   // #gameDuration). Both mount through the same disposer tracking as the rest.

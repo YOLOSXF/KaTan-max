@@ -1,5 +1,5 @@
 import {
-  boardSelection, blockedSettlementTargets, selectionSnapshot, targets,
+  boardSelection, blockedSettlementTargets, targets,
   type BoardHit, type BoardTargets, type PickMode,
 } from '../state/boardSelection'
 import type { GameSnapshot } from '../types/game'
@@ -21,6 +21,7 @@ export interface BoardWindowBridge {
 
 declare global {
   interface Window {
+    drawBoard(): void
     katanBoard?: BoardWindowBridge
   }
 }
@@ -46,11 +47,9 @@ export function installBoardBridge(): BoardWindowBridge {
     clear() { boardSelection.clear() },
     reconcile(previous, next) {
       boardSelection.reconcile(previous, next)
-      selectionSnapshot.value = next
     },
     dispose() {
       boardSelection.clear()
-      selectionSnapshot.value = null
       if (typeof window !== 'undefined' && window.katanBoard === bridge) delete window.katanBoard
       if (installed === bridge) installed = null
     },

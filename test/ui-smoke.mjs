@@ -6,6 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import assert from 'node:assert/strict';
 import WebSocket from 'ws';
+import {checkSecondSeat} from './setup-touch.mjs';
 import {checkDelayedBoardStartup} from './frontend-startup-ui.mjs';
 import {createGame,serialize,playerAct,legalSetup} from '../game/engine.js';
 import {ruleBotAction} from '../bot.js';
@@ -290,7 +291,24 @@ try{
   assert.equal(await run("$('#want_state_ore').textContent"),'成交后 4 张');await run('closeModal()');
   // Isolated client fixtures exercise all card UI states without granting server resources.
   const snapshot=await run('JSON.stringify(S)');
-  await run("me().res={wood:0,brick:0,sheep:0,wheat:0,ore:0};S.rolled=true;S.roadBuildLeft=0;S.eventPending=false;S.discardCount=0;S.robberPending=false;S.stealPending=false;render()");
+  const guardGame=createGame({mapSize:'small',targetVP:10,startBonus:'none',playerNames:['海岸旅人','地图对手']});
+  while(guardGame.phase==='setup'){
+    const step=guardGame.setupSteps[guardGame.setupStep],id=legalSetup(guardGame)[0];
+    assert.equal(playerAct(guardGame,guardGame.players[step.p].id,step.kind==='settlement'?{type:'placeSettlement',vertex:id}:{type:'placeRoad',edge:id}),null);
+  }
+  const guardPlayer=guardGame.players[0];
+  guardGame.rolled=true;
+  const seedRoadResources=count=>{
+    for(const key of Object.keys(guardPlayer.res)){
+      const next=key==='wood'||key==='brick'?count:0;
+      guardGame.bank[key]+=guardPlayer.res[key]-next;
+      guardPlayer.res[key]=next;
+    }
+  };
+  seedRoadResources(0);
+  const emptyState=serialize(guardGame,guardPlayer.id);
+  assert.deepEqual(emptyState.legal.road,[]);
+  await run(`S=${JSON.stringify(emptyState)};window.katanBoard.reconcile(null,S);render()`);
   // T8: the action bar is Vue-owned. Unavailable actions stay focusable
   // (aria-disabled + data-disabled-reason + title); real taps explain the
   // availability reason exactly once and never enter placement.
@@ -300,30 +318,6 @@ try{
   await tapElement('#actionbar [data-build="city"]');
   assert.deepEqual(await run("[...$('#toasts').children].map(t=>t.textContent)"),['资源不足：还缺 小麦 2 张、矿石 3 张'],'a blocked build tap shows exactly one reason toast');
   assert.equal(await run('window.katanBoard.mode'),null,'unavailable build does not enter placement');
-  // A blocked build action must not fall through when a touch confirmation is
-  // open (the blocked tap above already cancelled any previous preview). The
-  // seeded settlement preview needs a real settlement site; with none available
-  // a deterministic road preview in the road mode is the open confirmation.
-  // A real settlement site when the board state offers one; otherwise a road
-  // preview in the road mode; otherwise a deterministic same-game fixture
-  // (own turn, rolled, one legal road) so the blocked-toggle check always has
-  // an open confirmation to protect. The preview itself is the shared
-  // selection module's pending target, independent of the classic DOM writer.
-  let previewKind = await run("(()=>{window.katanBoard.clear();window.katanBoard.toggle('settlement');if(S.legal.settlementSites[0])window.katanBoard.choose({kind:'vert',id:S.legal.settlementSites[0]},true);$('#toasts').replaceChildren();return window.katanBoard.pending?window.katanBoard.mode:null})()");
-  if(!previewKind){await run("(()=>{window.katanBoard.clear();window.katanBoard.toggle('road');if(S.legal.road[0])window.katanBoard.choose({kind:'edge',id:S.legal.road[0]},true);return 1})()");previewKind=await run("window.katanBoard.pending?window.katanBoard.mode:null");}
-  if(!previewKind){
-    const edgeId=await run("(()=>{const n=structuredClone(S);n.phase='play';n.current=n.viewer;n.rolled=true;n.eventPending=false;n.discardCount=0;n.robberPending=false;n.stealPending=false;n.offer=null;n.roadBuildLeft=0;n.players[n.viewer].res={wood:0,brick:0,sheep:0,wheat:0,ore:0};n.players[n.viewer].needDiscard=false;const e=n.map.edges.find(e=>!e.owner);n.legal={road:[e.id],settlement:[],city:[],dev:false,canPlayRoad:false,settlementSites:[]};ws.onmessage({data:JSON.stringify({type:'state',state:n})});return e.id})()");
-    await pause(120);
-    previewKind=await run("(()=>{window.katanBoard.clear();window.katanBoard.toggle('road');window.katanBoard.choose({kind:'edge',id:"+JSON.stringify(edgeId)+"},true);$('#toasts').replaceChildren();return window.katanBoard.pending?window.katanBoard.mode:null})()");
-  }
-  assert.ok(previewKind, 'a touch confirmation is open for the blocked-toggle check');
-  await until("!$('#buildConfirm').hidden && !!$('#buildConfirm .primary')");
-  const blockedToggle = await run("(()=>{const before={mode:window.katanBoard.mode,pending:!!window.katanBoard.pending,confirm:$('#buildConfirm').hidden,label:$('#buildConfirm span').textContent};$('#actionbar [data-build=\"city\"]').click();return {before,after:{mode:window.katanBoard.mode,pending:!!window.katanBoard.pending,confirm:$('#buildConfirm').hidden,label:$('#buildConfirm span').textContent},toasts:[...$('#toasts').children].map(t=>t.textContent)};})()");
-  assert.deepEqual(blockedToggle.after, blockedToggle.before, 'blocked build toggle is rejected even with an open confirmation');
-  assert.equal(blockedToggle.toasts.length, 1, 'one activation yields exactly one toast');
-  assert.match(blockedToggle.toasts[0], /还缺 小麦 2 张、矿石 3 张/);
-  await run("window.katanBoard.clear();render()");
-  await until("$('#buildConfirm').hidden && !$('#buildConfirm .primary')");
   await tapElement('#actionbar .rollbtn');
   assert.match(await run("$('#toasts').lastElementChild.textContent"),/已经掷过/);
   await run('openTrade()');await until("$('#modalCard .trade-grid')?.getClientRects().length");await tapElement('#bankConfirm');
@@ -332,29 +326,19 @@ try{
   await tapElement('#offerConfirm');assert.match(await run("$('#toasts').lastElementChild.textContent"),/选择要给出/);
   await run(`closeModal();S=JSON.parse(${JSON.stringify(snapshot)});window.katanBoard.reconcile(null,S);render()`);
   // 木砖够修路、羊麦不足时点击村庄路口：不能吸附到相邻道路并自动修路，应提示资源不足。
-  const guardGame=createGame({mapSize:'small',targetVP:10,startBonus:'none',playerNames:['海岸旅人','地图对手']});
-  while(guardGame.phase==='setup'){
-    const step=guardGame.setupSteps[guardGame.setupStep],id=legalSetup(guardGame)[0];
-    assert.equal(playerAct(guardGame,guardGame.players[step.p].id,step.kind==='settlement'?{type:'placeSettlement',vertex:id}:{type:'placeRoad',edge:id}),null);
+  // Pay for a real extension, leaving exactly enough for one more road.
+  seedRoadResources(2);
+  const busy=new Set();
+  for(const q of guardGame.players)for(const v of q.settlements){
+    busy.add(v);
+    for(const a of guardGame.map.vAdj.get(v))busy.add(a);
   }
-  const guardPlayer=guardGame.players[0];
-  {
-    const busy=new Set();
-    for(const q of guardGame.players)for(const v of q.settlements.concat(q.cities)){busy.add(v);for(const a of guardGame.map.vAdj.get(v))busy.add(a);}
-    let extended=false;
-    for(const eid of [...guardPlayer.roads]){
-      if(extended)break;
-      const r=guardGame.map.eById[eid],anchor=guardPlayer.settlements.find(v=>v===r.a||v===r.b),near=r.a===anchor?r.b:r.a;
-      for(const e of guardGame.map.edges){
-        if(e.owner)continue;
-        const other=e.a===near?e.b:e.b===near?e.a:null;
-        if(!other||busy.has(other))continue;
-        e.owner=guardPlayer.id;guardPlayer.roads.push(e.id);extended=true;break;
-      }
-    }
-  }
-  guardGame.current=0;guardGame.rolled=true;
-  guardPlayer.res={wood:1,brick:1,sheep:0,wheat:0,ore:0};
+  const extension=serialize(guardGame,guardPlayer.id).legal.road.find(id=>{
+    const e=guardGame.map.eById[id];
+    return !busy.has(e.a)||!busy.has(e.b);
+  });
+  assert.ok(extension,'a connected edge extends to an unoccupied settlement site');
+  assert.equal(playerAct(guardGame,guardPlayer.id,{type:'buildRoad',edge:extension}),null);
   const guardState=serialize(guardGame,guardPlayer.id),guardSite=guardState.legal.settlementSites[0];
   assert.ok(guardSite&&guardState.legal.road.length>0,'fixture has a settlement site and affordable roads');
   await run(`S=${JSON.stringify(guardState)};window.katanBoard.reconcile(null,S);window.katanBoard.clear();render();fitBoard();drawBoard();$('#toasts').replaceChildren()`);
@@ -372,6 +356,31 @@ try{
   assert.equal(await run('window.katanBoard.mode'),null,'long press release does not enter placement');
   await touch('touchStart',[{x:buildTap[0],y:buildTap[1],id:1}]);await touch('touchEnd',[]);await pause(140);
   assert.equal(await run('window.katanBoard.mode'),'road','short tap still selects the build action');
+  // The city is unaffordable, but the pending road is genuinely legal.
+  assert.deepEqual(guardState.players[0].res,{wood:1,brick:1,sheep:0,wheat:0,ore:0});
+  const edgeId=guardState.legal.road.find(id=>{
+    const edge=guardGame.map.eById[id];
+    return edge.a===guardSite||edge.b===guardSite;
+  });
+  assert.ok(edgeId,'a legal road dot next to the blocked vertex');
+  const roadPos=await run(`(()=>{
+    const e=S.map.edges.find(edge=>edge.id===${JSON.stringify(edgeId)});
+    const a=geom.vs[e.a],b=geom.vs[e.b],r=cv.getBoundingClientRect();
+    const [x,y]=W2S((a.x+b.x)/2,(a.y+b.y)/2);
+    $('#toasts').replaceChildren();
+    return [r.x+x,r.y+y];
+  })()`);
+  await tap(...roadPos);
+  await until("!$('#buildConfirm').hidden && !!$('#buildConfirm .primary')");
+  const preview=()=>run("({mode:window.katanBoard.mode,target:window.katanBoard.pending?.target,hidden:$('#buildConfirm').hidden,label:$('#buildConfirm span')?.textContent})");
+  const beforeBlocked=await preview();
+  assert.deepEqual(beforeBlocked.target,{kind:'edge',id:edgeId});
+  await tapElement('#actionbar [data-build="city"]');
+  assert.deepEqual(await preview(),beforeBlocked,'blocked city tap preserves the exact pending road');
+  assert.deepEqual(await run("[...$('#toasts').children].map(t=>t.textContent)"),['资源不足：还缺 小麦 2 张、矿石 3 张']);
+  await tapElement('#buildConfirm .text-btn');
+  await until("$('#buildConfirm').hidden && !$('#buildConfirm .primary')");
+  console.log(JSON.stringify({caseId:'blocked-city',edgeId,hand:guardState.players[0].res,previewPreserved:true}));
   await run(`S=JSON.parse(${JSON.stringify(snapshot)});window.katanBoard.reconcile(null,S);render()`);
   await run("$('#toasts').replaceChildren();S={...S,cards:{knight:1,road:1,year:1,mono:1,fresh:['mono']},players:S.players.map((p,i)=>i===S.viewer?{...p,dev:{...p.dev,vp:1}}:p)}");
   await until("$('#handTray .hand-dev')?.getClientRects().length>0");
@@ -986,8 +995,11 @@ try{
   await run("$('#handTray .hand-dev').click()");
   await until("$('#modalCard .dev-vp b') && document.activeElement===$('#modalCard')");
   assert.equal(await run("$('.dev-vp b').textContent==='胜利点卡 · '+me().dev.vp+' 张'&&!$('#yearSel')"),true,'the resumed seat opens its authoritative hand with no stale picker');
+  await call('Page.navigate',{url:origin});
+  await until("location.search==='' && window.katanBoard && window.katanGame && typeof geom!=='undefined' && !S");
+  await checkSecondSeat({origin, call, run, until, viewport, tap, tapElement, socket});
   assert.deepEqual(errors,[],'browser runtime errors');
-  console.log(JSON.stringify({passed:true,canvasClicks,players:3,touchChecks:['setup-confirm','pinch-with-pan','single-finger-pan','tap-after-pinch','discard-cards','trade-stepper'],viewports:['1440×960','390×844','320×844','320×568','320×460','768×844','844×390'],featureChecks:['trade-inventory','unavailable-reasons','sidebar-eight-players','turn-card-sort-motion','dock-hover','ai-only-room','mixed-room-eight','per-seat-difficulty','role-switch-reload','lobby-watch','spectator-token-isolation','spectator-host-reload','dice-roll-center-return','dice-roll-dedup','dice-roll-cancel','dice-roll-reduced-motion','watercolor-terrain-art','watercolor-ocean-background','layered-island-coast','watercolor-resource-icons','watercolor-dev-cards','dev-card-hover-longpress','resource-gain-animation','t3-keyed-log-window','t3-scroll-anchor','t3-bot-progress-lifecycle'],terrainDrawMs,screenshots:output,browserErrors:errors},null,2));
+  console.log(JSON.stringify({passed:true,canvasClicks,players:3,touchChecks:['second-seat-confirm','reduced-motion-select-cancel','setup-confirm','pinch-with-pan','single-finger-pan','tap-after-pinch','discard-cards','trade-stepper'],viewports:['1440×960','390×844','320×844','320×568','320×460','768×844','844×390'],featureChecks:['trade-inventory','unavailable-reasons','sidebar-eight-players','turn-card-sort-motion','dock-hover','ai-only-room','mixed-room-eight','per-seat-difficulty','role-switch-reload','lobby-watch','spectator-token-isolation','spectator-host-reload','dice-roll-center-return','dice-roll-dedup','dice-roll-cancel','dice-roll-reduced-motion','watercolor-terrain-art','watercolor-ocean-background','layered-island-coast','watercolor-resource-icons','watercolor-dev-cards','dev-card-hover-longpress','resource-gain-animation','t3-keyed-log-window','t3-scroll-anchor','t3-bot-progress-lifecycle'],terrainDrawMs,screenshots:output,browserErrors:errors},null,2));
 } finally {
   socket?.terminate();chrome.kill();server.kill();
   await pause(200);try{fs.rmSync(profile,{recursive:true,force:true});}catch{}

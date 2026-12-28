@@ -1,6 +1,6 @@
 import { computed, ref } from 'vue'
 import { gameDurationDisplay } from './clock'
-import { connection, playerColor, snapshot } from './game'
+import { activeSeat, connection, playerColor, snapshot } from './game'
 import { resourceNames, resources } from './resources'
 import type { GameLogEntry, GameSnapshot, Resource } from '../types/game'
 import type { ConnectionStatus, PublicRoom } from '../types/protocol'
@@ -11,14 +11,9 @@ import type { ConnectionStatus, PublicRoom } from '../types/protocol'
 // through gameDurationDisplay's default `now`, so a single computed tracks
 // every tick without setInterval, forced renders or local accumulation.
 
-export const INITIAL_SUBTITLE = '每一次选择，都让岛屿不同。'
+export { activeSeat }
 
-/** Active seat: setup uses legal.setupPlayer, every other phase keeps current. */
-export function activeSeat(state: GameSnapshot | null): number {
-  if (!state) return -1
-  if (state.phase === 'setup' && state.legal && 'setupPlayer' in state.legal) return state.legal.setupPlayer
-  return state.current
-}
+export const INITIAL_SUBTITLE = '每一次选择，都让岛屿不同。'
 
 export interface TurnBannerView {
   pill: string

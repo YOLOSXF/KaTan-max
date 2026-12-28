@@ -14,6 +14,13 @@ export const ownPlayer = computed<OwnPlayer | null>(() => {
   return player?.res ? player : null
 })
 
+/** Active seat: setup uses legal.setupPlayer, every other phase keeps current. */
+export function activeSeat(state: GameSnapshot | null): number {
+  if (!state) return -1
+  if (state.phase === 'setup' && state.legal && 'setupPlayer' in state.legal) return state.legal.setupPlayer
+  return state.current
+}
+
 export function setRoom(next: PublicRoom | undefined) {
   room.value = next
 }

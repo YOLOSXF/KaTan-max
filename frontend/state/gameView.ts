@@ -1,3 +1,4 @@
+import { activeSeat } from './game'
 import type { GameAction, GameSnapshot } from '../types/game'
 import type { Availability, BarAction } from './actionAvailability'
 import { finalGame, settlement } from './settlement'
@@ -49,11 +50,6 @@ export interface ActionBarInput {
 const BAR_ACTIONS: BarAction[] = ['roll', 'road', 'settlement', 'city', 'buyDev', 'trade', 'endTurn']
 const NO_AVAILABILITY = {} as Record<BarAction, Availability>
 
-export function activePlayerOf(state: GameSnapshot): number {
-  const legal = state.legal
-  return state.phase === 'setup' ? (legal && 'setupPlayer' in legal ? legal.setupPlayer : state.current) : state.current
-}
-
 export function actionBarView(input: ActionBarInput): ActionBarView {
   const { snapshot: s, room, availability } = input
   const base = {
@@ -74,7 +70,7 @@ export function actionBarView(input: ActionBarInput): ActionBarView {
       winner: winner ? { name: winner.name, color: winner.color, vp: winner.vp } : undefined,
     }
   }
-  const active = activePlayerOf(s)
+  const active = activeSeat(s)
   if (s.phase === 'setup') {
     return {
       ...common, branch: 'setup', turnLabel: '', stageLabel: '', activePlayer: active,
@@ -163,7 +159,7 @@ export function gameHint(input: HintInput): string {
   const me = s.viewer >= 0 ? s.players[s.viewer] : null
   let text: string
   if (s.phase === 'setup') {
-    const active = activePlayerOf(s)
+    const active = activeSeat(s)
     text = active === s.viewer
       ? ((s.legal && 'kind' in s.legal && s.legal.kind === 'settlement') ? '选择一个交点 · 村庄之间至少隔一条边' : '选择与新村庄相连的一条路')
       : `等待 ${s.players[active]?.name ?? ''} 摆放`
@@ -189,7 +185,7 @@ export function gameHint(input: HintInput): string {
   } else {
     text = `等待 ${s.players[s.current]?.name ?? ''} 行动`
   }
-  if (s.phase === 'setup' && activePlayerOf(s) === s.viewer && (s.map?.hexes?.length ?? 0) > 37 && input.innerWidth <= 620) {
+  if (s.phase === 'setup' && activeSeat(s) === s.viewer && (s.map?.hexes?.length ?? 0) > 37 && input.innerWidth <= 620) {
     text += ' · 可双指放大'
   }
   return text
