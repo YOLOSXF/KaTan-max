@@ -129,12 +129,17 @@ export function createBuildPreviewController() {
      * `queueHover`/`leave` only (cancelling hides without arming suppression).
      */
     startPress(kind: BuildKind, cost: string, pressKey: string) { queue(kind, cost, PREVIEW_LONGPRESS_MS, pressKey) },
-    /** Pointer moved while pressing: cancel the pending preview once past 10 CSS px. */
+    /**
+     * Pointer moved while pressing: once past 10 CSS px cancel the pending
+     * preview and hide a card that is already shown. If the card was shown by a
+     * long press, keep that button's synthetic click suppressed for 700 ms.
+     */
     pressMoved(distance: number) {
       if (distance <= PREVIEW_MOVE_THRESHOLD_PX) return
       clearTimer()
+      if (pressed) suppressed = { key: pressed.key, until: Date.now() + PREVIEW_CLICK_SUPPRESS_MS }
       pressed = null
-      if (!suppressed) hideBuildPreview()
+      hideBuildPreview()
     },
     /** Pointer released: arm the synthetic-click suppression for a shown long press. */
     release(pressKey?: string) {
