@@ -657,8 +657,10 @@ function distSeg(px, py, x1, y1, x2, y2) {
   const t = Math.max(0, Math.min(1, ((px - x1) * dx + (py - y1) * dy) / (dx * dx + dy * dy)));
   return Math.hypot(px - x1 - t * dx, py - y1 - t * dy);
 }
-cv.addEventListener('mousemove', e => {
-  if (!S || !geom) return;
+// A touch tap can synthesize mousemove. Only a real hovering pointer
+// should keep a ring visible after the touch confirmation is cancelled.
+cv.addEventListener('pointermove', e => {
+  if (e.pointerType === 'touch' || !S || !geom) return;
   const [mx, my] = evPos(e);
   hoverTarget = pickAt(mx, my);
   cv.style.cursor = hoverTarget ? 'pointer' : 'default';
@@ -667,6 +669,7 @@ let dragBoard=null, suppressBoardClick=false;
 const touchPoints=new Map();
 let pinch=null;
 cv.addEventListener('pointerdown',e=>{
+  if(e.pointerType==='touch') hoverTarget=null;
   touchPoints.set(e.pointerId,evPos(e));
   cv.setPointerCapture(e.pointerId);
   if(touchPoints.size===1) suppressBoardClick=false;

@@ -5,6 +5,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { loadFrontend } from './load-frontend.js'
+import { createGame, legalSetup, playerAct, serialize } from '../game/engine.js'
 
 const graph = await loadFrontend('../test/board-selection-entry.js')
 const { createBoardSelection, targets, blockedSettlementTargets, boardAction, isBoardHit, installBoardBridge, watch } = graph
@@ -525,4 +526,57 @@ test('selection: the bridge adapter installs the single reactive instance over t
   bridge.dispose()
   assert.equal(window.katanBoard, undefined)
   assert.equal(bridge.mode, null)
+})
+
+// The engine keeps current at the first seat until the whole snake draft ends.
+// Exercise both passes for every seat, with and without a fresh snapshot between
+// the first tap and confirmation. Advance only through commands the engine accepts.
+for (const count of [2, 3, 4]) {
+  for (const refresh of [false, true]) {
+    test(`setup: ${count} seats, both passes, refresh before confirm = ${refresh}`, () => {
+      const game = createGame({
+        mapSize: 'small', targetVP: 10, startBonus: 'none',
+        playerNames: Array.from({ length: count }, (_, i) => 'Seat ' + i),
+      })
+      const order = Array.from({ length: count }, (_, i) => i)
+      for (const seat of [...order, ...order.slice().reverse()]) {
+        for (const kind of ['settlement', 'road']) {
+          const player = game.players[seat]
+          const state = serialize(game, player.id)
+          assert.equal(state.legal.setupPlayer, seat)
+          assert.equal(state.legal.kind, kind)
+          const id = legalSetup(game)[0]
+          const target = hit(kind === 'settlement' ? 'vert' : 'edge', id)
+          const action = kind === 'settlement'
+            ? { type: 'placeSettlement', vertex: id } : { type: 'placeRoad', edge: id }
+          const sent = []
+          const board = createBoardSelection({ submit: command => {
+            sent.push(command)
+            assert.equal(playerAct(game, player.id, command), null)
+            return true
+          } })
+          board.reconcile(null, state)
+          board.choose(target, true)
+          if (refresh) board.reconcile(state, serialize(game, player.id))
+          assert.deepEqual(board.pending?.target, target, 'preserve preview for seat ' + seat)
+          assert.equal(sent.length, 0)
+          assert.equal(board.confirm(), true, 'confirm ' + kind + ' for seat ' + seat)
+          assert.equal(board.confirm(), false)
+          assert.deepEqual(sent, [action])
+        }
+      }
+      assert.equal(game.phase, 'play')
+    })
+  }
+}
+
+test('setup: a different setupPlayer revokes an otherwise identical pending target', () => {
+  const board = createBoardSelection({ submit: () => assert.fail('stale setup command') })
+  const first = setupState({ viewer: 1, legal: { setupPlayer: 1, kind: 'settlement', setup: ['v1'] } })
+  board.reconcile(null, first)
+  board.choose(hit('vert', 'v1'), true)
+  assert.ok(board.pending)
+  board.reconcile(first, { ...first, legal: { ...first.legal, setupPlayer: 0 } })
+  assert.equal(board.pending, null)
+  assert.equal(board.confirm(), false)
 })
