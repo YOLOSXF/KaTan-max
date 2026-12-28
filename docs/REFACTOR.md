@@ -107,4 +107,12 @@ node scripts/smoke-deployment.mjs release dist/katanpro-release
 
 初始摆放由 `state/game.ts` 的 `activeSeat` 读取 `legal.setupPlayer`。普通回合读取 `current`。确认与快照刷新共同校验行动人和目标。触摸选择由 `main.ts` 监听模式和待确认目标后请求下一帧重绘，减少动态效果时仍会更新。
 
-第一阶段历史验证见 `docs/VALIDATION.md`；第二阶段实际验证、体积和交付记录见 `docs/PHASE2_VALIDATION.md`；第三阶段整体验收（T0—T8、实测命令与数量、同口径体积、限制、源码哈希与回退清单）见 [docs/PHASE3_VALIDATION.md](PHASE3_VALIDATION.md)；完成过程与 T1 历史见 [docs/PHASE3_T1_VALIDATION.md](PHASE3_T1_VALIDATION.md) 与 [docs/PHASE3_REFACTOR_PLAN.md](PHASE3_REFACTOR_PLAN.md)。**第四阶段**：T0 基线与场景矩阵见 [docs/PHASE4_BASELINE.md](PHASE4_BASELINE.md)，阶段 A（T4）验收见 [docs/PHASE4_A_VALIDATION.md](PHASE4_A_VALIDATION.md)，最终验收（T9，受测提交 `a34aae0`，H01–H09/A01–A10 实测、冻结范围、保留适配、同口径体积、两种产物哈希、限制）见 [docs/PHASE4_VALIDATION.md](PHASE4_VALIDATION.md)；计划与任务状态见 [docs/superpowers/plans/2026-12-27-phase4-worktree.md](superpowers/plans/2026-12-27-phase4-worktree.md)。CI 在既有类型检查、Node、主浏览器和计时回归之后运行 `npm run test:interaction-ui`（先构建再执行交互脚本），再构建并冒烟两种产物。第三、四阶段在隔离副本验收，原始日志、截图和尺寸证据保存在 `artifacts/verification/phase3/`、`artifacts/phase3-ui/`、`artifacts/verification/phase4/` 与 `artifacts/phase4-delivery/`（不入库）；线上服务、旧编译资源与原目录未被这些验证改动。**第四阶段未合并、未发布。**
+第一阶段历史验证见 `docs/VALIDATION.md`；第二阶段实际验证、体积和交付记录见 `docs/PHASE2_VALIDATION.md`；第三阶段整体验收（T0—T8、实测命令与数量、同口径体积、限制、源码哈希与回退清单）见 [docs/PHASE3_VALIDATION.md](PHASE3_VALIDATION.md)；完成过程与 T1 历史见 [docs/PHASE3_T1_VALIDATION.md](PHASE3_T1_VALIDATION.md) 与 [docs/PHASE3_REFACTOR_PLAN.md](PHASE3_REFACTOR_PLAN.md)。
+
+**第四阶段** 的 [T0 基线](PHASE4_BASELINE.md) 和[阶段 A 验收](PHASE4_A_VALIDATION.md) 分别记录起点和回退参考。[最终验收报告](PHASE4_VALIDATION.md) 区分了以下三个版本。
+
+- `a34aae0` 完成 F1—F7 复验，记录 19 个场景、体积和节点稳定性测量。
+- `3841f04` 单独将 ws 从 8.21.3 升至 8.23.4，关闭生产依赖高危告警。其他依赖及服务端业务逻辑不变。
+- `ca9f190` 修复第二席触摸测试连续接收消息时的漏收问题，增加同步消息回归用例。308 项 Node.js 测试、三套浏览器回归、两种产物实启及心跳检查通过。项目生产依赖、完整依赖与最小目录审计均为 0 项告警。
+
+[第四阶段计划](superpowers/plans/2026-12-27-phase4-worktree.md) 记录任务状态和合并、发布边界。第三、四阶段均在独立工作树验收。原始日志与交付产物保存在 `artifacts/verification/phase3/`、`artifacts/phase3-ui/`、`artifacts/verification/phase4/`、`artifacts/verification/ws/` 和 `artifacts/phase4-delivery/`，不入库。**第四阶段未合并、未部署。**

@@ -170,7 +170,9 @@ npm run test:interaction-ui # 交互弹窗浏览器回归（先 build:client）
 
 - **单元与网络测试**：双人联机与 AI 回退、密码与观战权限、刷新恢复席位、资源短缺、抢牌隐私、发展卡、最长路并列、胜利时机、多人交易、行动倒计时与超时自动推进
 - **对局模拟**：2／3／4／6／8 人完整对局，逐步检查资源守恒与建筑上限，覆盖 AI 等待人类弃牌等调度场景
-- **浏览器回归**：自动启动独立测试服务与无头 Chrome，覆盖三人开局、棋盘点击、报价响应、页面刷新、移动端触摸手势、本局结算排行榜与 320–1440 像素宽度，以及倒计时和交互弹窗（交易/提案、发展卡、弃牌/抢牌、帮助、焦点与 DOM 所有权），第四阶段新增操作栏/建造预览/确认条/动作门闩/选择失效/页头与侧栏/日志与机器人进度/共享重开等回归；截图保存在 `artifacts/ui/`、`artifacts/settlement-ui/` 与 `artifacts/phase3-ui/`。macOS 自动寻找 Chrome，其他环境可设置 `CHROME_BIN`。CI 运行上述类型检查、Node 与三套浏览器回归，再构建并冒烟验证 SEA 与最小发布目录；第三阶段结果与限制见 [docs/PHASE3_VALIDATION.md](docs/PHASE3_VALIDATION.md)，第四阶段（受测提交 `a34aae0`、307 项 Node 测试、第二席触摸确认与减少动态效果回归、16 个交互场景、两份产物实启）见 [docs/PHASE4_VALIDATION.md](docs/PHASE4_VALIDATION.md)。
+- **浏览器回归**：自动启动独立测试服务与无头 Chrome，覆盖三人开局、棋盘点击、报价响应、页面刷新、移动端触摸手势、本局结算排行榜与 320–1440 像素宽度，以及倒计时和交互弹窗（交易/提案、发展卡、弃牌/抢牌、帮助、焦点与 DOM 所有权），第四阶段新增操作栏/建造预览/确认条/动作门闩/选择失效/页头与侧栏/日志与机器人进度/共享重开等回归；截图保存在 `artifacts/ui/`、`artifacts/settlement-ui/` 与 `artifacts/phase3-ui/`。macOS 自动寻找 Chrome，其他环境可设置 `CHROME_BIN`。CI 运行上述类型检查、Node 与三套浏览器回归，再构建并冒烟验证 SEA 与最小发布目录；第三阶段结果与限制见 [docs/PHASE3_VALIDATION.md](docs/PHASE3_VALIDATION.md)，第四阶段见[最终验收报告](docs/PHASE4_VALIDATION.md)。
+
+第四阶段最终受测提交为 `ca9f190`。308 项 Node.js 测试、三套浏览器回归和两种产物本地启动验证均通过。升级到 `ws@8.23.4` 后，项目生产依赖、完整依赖和最小发布目录的 npm 审计均为 0 项告警。
 
 ## 项目结构
 

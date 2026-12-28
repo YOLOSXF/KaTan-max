@@ -1,14 +1,23 @@
-# 第四阶段最终验收 · F1—F7 复验
+# 第四阶段最终验收 · 功能回归与 ws 安全修复
 
-**2026-12-28，第四阶段功能回归与本地构建验收通过。未合并、未推送、未部署。** 生产依赖审计仍有一项基线已有的高危告警，见第 9 节。此次验收不包含发布授权。
+**2026-12-28，最终受测提交 `ca9f190` 通过本地验收。** 308 项 Node.js 测试、三套浏览器回归及两种产物实启均通过。升级到 `ws@8.23.4` 后，项目生产依赖、完整依赖及最小发布目录的 npm 审计均为 0 项告警。**未合并、未推送、未部署。**
 
 ## 1. 版本与边界
 
-- 受测提交为 `a34aae03a8b85d4ca24abbc2c42a57f99842cfef`，分支 `refactor/phase4`，工作树为 `/data01/shenxf/KaTan-Max-dev`。测试、构建、实启及补充测量时 Git 工作区干净。后续提交只更新 README、重构说明、计划和本报告。源码清单对应受测版本，含当时的文档。
-- [T0 基线](PHASE4_BASELINE.md) 为 `332fa27`，[T4 回退参考](PHASE4_A_VALIDATION.md) 为 `3252627`。旧版报告可用 `git show 539862e:docs/PHASE4_VALIDATION.md` 取回。原报告对交互场景 13 的覆盖范围有误，六种动作详见本轮 A06。
-- 与基线比较，`git diff --check` 通过，`game/`、`bots/`、`bot.js`、`config.js`、`server.js`、`server/`、`package.json`、`package-lock.json` 均无差异。开发构建没有覆盖稳定目录。稳定分支仍为 `refactor/vue-lightweight` 的 `332fa27`，保留原未跟踪计划稿。稳定入口 `dist/client/index.html` 的 SHA-256 仍为 `61cf5438fbcbe043ffca898b53fd222ec0cff973333a924ca9de985f7741c991`。
+开发工作树为 `/data01/shenxf/KaTan-Max-dev`，分支为 `refactor/phase4`。最终受测版本为 `ca9f1902acae6f6b4352359a3095f8e71bbea888`。完整回归及构建均从干净工作区启动。合并前的文档同步只更新 README、重构说明、计划和本报告。源码清单包含受测提交当时的文档。
 
-## 2. 修复与复现
+| 版本 | 用途 |
+|---|---|
+| `332fa27` / `3252627` | [T0 基线](PHASE4_BASELINE.md) 与 [阶段 A 回退参考](PHASE4_A_VALIDATION.md) |
+| `a34aae0` | F1—F7 复验通过，307 项 Node.js 测试。第 3 节的 19 个场景和第 6 节的性能测量来自该版本 |
+| `3841f04` | 单独升级 ws。首次回归发现第二席测试偶发漏收消息，详见第 5 节 |
+| `ca9f190` | 修复测试监听器并新增同步消息用例，重新完成第 5、8 节验证 |
+
+与稳定基线相比，`game/`、`bots/`、`bot.js`、`config.js`、`server.js`、`server/`、`scripts/` 及持续集成配置无变化。`package.json` 和 `package-lock.json` 仅由 `3841f04` 更新 ws。前端源码自 `a34aae0` 起没有变化，最终归档的 46 个客户端文件均与该版本的测量清单逐项匹配。
+
+稳定分支 `refactor/vue-lightweight` 仍为 `332fa27`。稳定入口 `dist/client/index.html` 的 SHA-256 仍为 `61cf5438fbcbe043ffca898b53fd222ec0cff973333a924ca9de985f7741c991`。合并前已备份并移出同路径的未跟踪计划稿，原文与 `94c28c8` 中的计划一致。详见[计划第 8.4 节](superpowers/plans/2026-12-27-phase4-worktree.md#premerge-backup)。
+
+## 2. F1—F7 修复与复现（a34aae0）
 
 | 编号 | 改动与复验 |
 |---|---|
@@ -24,7 +33,7 @@
 
 ## 3. 场景矩阵
 
-下表 19 项均通过。路径相对于第 7 节本轮验收目录。H02 的静置和切后台是两次独立采样。A06 另用本地规则引擎核对 14 次确认，含双人完整摆放、付费道路、村庄、城市、两条免费道路和强盗移动。该补测预设手牌、已掷骰状态、筑路工卡和强盗事件，所有目标均来自引擎。交互 13 的触屏建造确认只单独核对了 `buildRoad`。
+下表 19 项均在 `a34aae0` 通过。路径相对于第 7 节的 F1—F7 归档目录。H02 的静置和切后台是两次独立采样。A06 另用本地规则引擎核对 14 次确认，含双人完整摆放、付费道路、村庄、城市、两条免费道路和强盗移动。该补测预设手牌、已掷骰状态、筑路工卡和强盗事件，所有目标均来自引擎。交互 13 的触屏建造确认只单独核对了 `buildRoad`。
 
 | 场景 | 操作 | 实测结果 | 本轮证据 |
 | --- | --- | --- | --- |
@@ -67,21 +76,23 @@
 | `window.katanGame`（`bridge/legacy.ts`）与 `window.katanLobby`（`App.vue`） | 经典 `game.js` 的 `botCatalogReady`、大厅/房间既有入口；`bridge/legacy.ts` 的密码错误聚焦 | 大厅与对局入口全部 Vue 化后 |
 | `window.katanPresentation.focusOperationEntry`（`game.js`） | `DialogHost` 关闭后焦点回退 | 焦点回退完全由 Vue opener 链提供后 |
 
-## 5. 自动化回归
+## 5. 最终自动化回归（ca9f190）
 
-Linux x64，AMD EPYC 7642，Node.js 24.15.0，npm 11.12.1，Chrome 156.0.8078.79 无头模式。使用 `HOST=127.0.0.1` 和独立临时端口。完整矩阵于 06:27:58 至 06:32:23 UTC 首次运行全部退出 0。
+Linux x64，AMD EPYC 7642，Node.js 24.15.0，npm 11.12.1，Chrome 156.0.8078.79 无头模式。使用 `HOST=127.0.0.1` 和独立临时端口。最终矩阵于 06:53:25 至 06:58:07 UTC 执行，五项命令均退出 0。
 
 | 命令 | 实测 |
 |---|---|
 | `npm run typecheck` | 类型检查通过 |
-| `npm test` | 307 通过，0 失败，0 跳过，0 取消 |
+| `npm test` | 308 通过，0 失败，0 跳过，0 取消 |
 | `npm run test:ui` | 主流程 7 个视口、8 项触摸检查，结算 23 项检查 |
 | `npm run test:timer-ui` | 静置 3.250 秒，同一快照，时长和倒计时各推进 3 秒 |
 | `npm run test:interaction-ui` | 16 个交互场景通过，含 5b，浏览器错误列表为空 |
 
+**首次失败与复验。** 在 `3841f04` 上，主界面测试等待房主消息超时。10 次独立复测中有 1 次漏收 `joined`。当 `me`、`joined`、`room` 同步到达时，逐条重新注册监听器会错过中间消息。[测试接收逻辑](../test/setup-touch.mjs) 改为连续监听，原有 5 秒超时和断言保留。[新增用例](../test/setup-touch.test.js) 在旧逻辑下超时，修复后通过，并验证监听器释放。第二席在 10 个独立临时房间全部通过，取消零发包、确认村庄和道路各发一条。
+
 [持续集成配置](../.github/workflows/ci.yml) 的测试通配符和主浏览器入口包含本次新增回归。补充的网络、引擎和测量脚本保存在本地归档中，不属于远端自动运行项。
 
-## 6. 同口径测量
+## 6. 同口径测量（a34aae0）
 
 活跃脚本与样式按入口追踪，每个文件独立用 Python gzip 级别 9、mtime 0 压缩后相加。总计 342,172 字节，gzip 后 113,227 字节，相对 T0 分别增加 19,202 字节（5.95%）和 6,840 字节（6.43%）。HTML 单列为 2,389 字节，gzip 后 1,058 字节。
 
@@ -108,18 +119,29 @@ Linux x64，AMD EPYC 7642，Node.js 24.15.0，npm 11.12.1，Chrome 156.0.8078.79
 
 ## 7. 证据定位
 
-- 本轮验收目录为 `artifacts/verification/phase4/t9/20261228T062758Z-rlfmC1/`。含 `environment.txt`、`source.sha256`、`checks.tsv`、`scenarios.tsv`、`actions.json`、`issues.md`、`metrics.json`、`node-stability.json`、`logs/`、`screenshots/` 和 `verification/`。原始证据仅存开发机，受 Git 忽略。
-- 142 个文件的 `manifest.sha256` 已逐项校验，清单自身 SHA-256 为 `d041758bc6bc461e0320ae6b79577ca07898b58eae2c0668da88bf012fdea1da`。在该目录可执行 `sha256sum --quiet -c manifest.sha256`。源码清单在受测提交根目录验证。
-- 产物目录为 `artifacts/phase4-delivery/a34aae03a8b85d4ca24abbc2c42a57f99842cfef/20261228T063225Z-RQdqua/`。同级 `.sha256` 与目录内 `manifest.sha256` 一致，清单摘要为 `2d645aecede8721da89f5226f491665f55e9b64b31c95ac2de29cd2963e9b39e`。归档含安装前的最小目录、单文件程序和完整客户端，另有 `payload.sha256`、安装日志与冒烟记录。
+以下路径相对于开发工作树。原始日志和归档受 Git 忽略。各轮均在对应目录执行 `sha256sum --quiet -c manifest.sha256` 核验。源码清单 `source.sha256` 须对照该轮受测提交。
 
-## 8. 本地构建和实启
+- **最终复验**　`artifacts/verification/ws/20261228T064730Z-2WI3Pi/`，含 `RESULTS.md`、四份审计 JSON、`sea-bundle.json`、两份心跳日志及 `delivery.sha256`。267 个文件的清单 SHA-256 为 `1f2667d0ecbeb40e1d737c385b405470f13f0ba3f314467b2cea852f21a3aefa`。
+- **回归日志**　上述目录中 `20261228T064822Z-bQhIgm/` 保留首次失败，`20261228T065325Z-CHQl9L/` 保存最终环境、230 个源码文件的清单、退出码、日志和截图。`extra/` 保存同步消息失败与通过记录、10 个房间的复测结果。
+- **最终产物**　`artifacts/phase4-delivery/ca9f1902acae6f6b4352359a3095f8e71bbea888/20261228T065807Z-Xa1mEs/`，含安装生产依赖前的最小目录、单文件程序、完整客户端及构建日志。归档内 `manifest.sha256` 与同级 `.sha256` 内容一致，清单摘要为 `8a751ad97950e0d5680acf1189226c9daab0f93765e4d207ce09c1bbd16df5b8`。
+- **F1—F7 归档**　`artifacts/verification/phase4/t9/20261228T062758Z-rlfmC1/` 保存第 2、3、6 节的 `scenarios.tsv`、`actions.json`、`issues.md`、`metrics.json`、`node-stability.json` 和日志。142 个文件的清单摘要为 `d041758bc6bc461e0320ae6b79577ca07898b58eae2c0668da88bf012fdea1da`。前一轮的交付记录可用 `git show c1b79c1:docs/PHASE4_VALIDATION.md` 查阅。
 
-- `npm run build` 生成 Linux x64 单文件程序 127,208,640 字节。SHA-256 为 `03ef22e7a806e8a198baa72637524dbf062b964d5056517ce7cf1e18ec773abf`。打包工具保留 9 条 ELF 分节警告。执行 `node scripts/smoke-deployment.mjs sea dist/katanpro-linux-x64` 通过。
+## 8. 最终本地构建和实启（ca9f190）
+
+- `npm run build` 生成 Linux x64 单文件程序 127,274,176 字节。SHA-256 为 `8d4ac36b275722f6895ba7d81947ca88bee427f8fec875afa020b104d6700d13`。打包工具保留 9 条 ELF 分节警告。执行 `node scripts/smoke-deployment.mjs sea dist/katanpro-linux-x64` 通过。
 - `npm run release` 生成最小目录，安装前 65 个文件共 4,210,171 字节。归档后在开发副本产物中执行 `npm ci --omit=dev --prefix dist/katanpro-release`、`npm ls --omit=dev --prefix dist/katanpro-release` 和 `node scripts/smoke-deployment.mjs release dist/katanpro-release`，均通过。
-- 两种实启均检查 Vue 资源、经典脚本、地形、房间接口和 WebSocket。客户端 46 个文件共 3,957,839 字节，与发布目录内客户端逐文件一致。开发版入口 SHA-256 为 `ddeac035f8e5d46f48c478629980cad6bae04bd341af7cc0f530978447fb48a3`。
+- 两种产物均在本机临时端口验证 Vue 资源、经典脚本、地形、房间接口、WebSocket 握手和建房首条消息，并分别通过 Ping/Pong 心跳检查。单文件程序内嵌服务端与使用 `ws@8.23.4` 重新打包的结果逐字节一致。最小目录的锁文件与受测源码一致，安装后唯一直接生产依赖为 `ws@8.23.4`。客户端 46 个文件共 3,957,839 字节，与发布目录内客户端逐文件一致。开发版入口 SHA-256 为 `ddeac035f8e5d46f48c478629980cad6bae04bd341af7cc0f530978447fb48a3`。
 
-## 9. 范围与未关闭风险
+## 9. 安全审计与验证范围
 
-**生产依赖审计有一项高危告警。** 额外执行 `npm audit --omit=dev --prefix dist/katanpro-release --json` 退出 1。唯一直接生产依赖 `ws@8.21.3` 与稳定基线相同，详见 `logs/production-audit.json` 中的 `GHSA-37g9-w4hg-h9qr`。第四阶段冻结依赖和锁文件，建议发布前单独升级并重复网络回归、审计和两种实启检查。
+**开发候选版本已关闭 `GHSA-37g9-w4hg-h9qr`。** 修复前生产审计在 `ws@8.21.3` 上报告 1 项高危告警，见 `audit-before.json`。修复后版本声明为 `^8.23.4`，锁文件及实际安装版本均为 `8.23.4`。以下结果来自第 7 节最终复验目录，反映当次 npm 审计匹配的已知公告。
+
+| 检查 | 告警数 | 证据 |
+|---|---|---|
+| `npm audit --omit=dev` | 0 | `audit-after.json` |
+| `npm audit` | 0 | `audit-all.json` |
+| `npm audit --omit=dev --prefix dist/katanpro-release` | 0 | `audit-release.json` |
+
+稳定工作树的已安装依赖仍为 `ws@8.21.3`。Git 合并不会更新已安装依赖、已构建产物或运行中的服务。后续发布须单独安排依赖更新、产物切换和服务验证。
 
 本轮为本机验证，未触发远端持续集成，未测试其他操作系统或手机真机。第二席通过独立房主连接验证，交易与部分强制事件采用快照和拦截，未覆盖双真人交易全流程。没有切换稳定入口或重启现有服务。
