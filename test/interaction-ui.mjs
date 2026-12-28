@@ -2125,6 +2125,17 @@ try {
     await touch('touchEnd', []);
     await pause(40);
     assert.equal(await run("window.katanBoard.mode"), null, 'a cancelled press does not activate the build button');
+    // 4b. Moving beyond 10 CSS px after the long press has shown the card hides it
+    // and still suppresses the same button's synthetic click on release.
+    await touch('touchStart', [{ x: roadTap[0], y: roadTap[1], id: 1 }]);
+    await until("$('#buildCardPreview').classList.contains('is-visible')");
+    await touch('touchMove', [{ x: roadTap[0] + 16, y: roadTap[1] + 12, id: 1 }]);
+    await pause(80);
+    assert.equal(await run("!$('#buildCardPreview').classList.contains('is-visible')"), true, 'moving after the preview shows hides the card');
+    await touch('touchEnd', []);
+    await pause(80);
+    assert.equal(await run("window.katanBoard.mode"), null, 'a moved long press does not activate the build button on release');
+    await pause(760);
     // 5. pointercancel cancels the pending long press.
     await run("document.querySelector('#actionbar .build-btn[data-build=\"road\"]').dispatchEvent(new PointerEvent('pointercancel',{bubbles:true,pointerType:'touch'})); 'ok'");
     await pause(60);
