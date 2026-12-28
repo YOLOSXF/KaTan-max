@@ -69,14 +69,14 @@ let actionToken = 0
 /**
  * Submit a player action through the unique installed gate. Returns false
  * when no gate is installed, when an action is already pending, or when the
- * connection refused the send. Never calls the legacy `window.act` forward.
+ * connection refused the send. Never calls any legacy global forward.
  */
 export function submitGameAction(action: GameAction): boolean {
   return installed?.submit(action) ?? false
 }
 
 /** Whether the installed gate currently waits for a completion signal. */
-export function actionPending(): boolean {
+export function isActionPending(): boolean {
   return installed?.pending ?? false
 }
 

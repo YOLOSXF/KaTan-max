@@ -125,8 +125,8 @@ test('actions: uninitialized module-level submit returns false without sending',
   assert.equal(actions.submitGameAction({ type: 'roll' }), false)
   const previous = globalThis.window
   try {
-    // An old-style window.act by itself never becomes the typed gate.
-    globalThis.window = { act() { throw new Error('new code must not call window.act') } }
+    // An old-style global forward by itself never becomes the typed gate.
+    globalThis.window = { legacyGate() { throw new Error('new code must not call a legacy global') } }
     assert.equal(actions.submitGameAction({ type: 'roll' }), false)
   } finally {
     if (previous === undefined) delete globalThis.window
@@ -144,27 +144,27 @@ test('actions: one installed gate is shared by the module entry, the bridge and 
   assert.equal(graph.submitViaBridge(action), false, 'the bridge forwards to the same gate, which is now pending')
   assert.equal(rec.sent.length, 1, 'both typed entries share the single pending truth')
   graph.releaseGameAction()
-  assert.equal(graph.actionPending(), false)
+  assert.equal(graph.isActionPending(), false)
   assert.equal(graph.submitViaBridge({ type: 'roll' }), true)
-  assert.equal(graph.actionPending(), true)
+  assert.equal(graph.isActionPending(), true)
   assert.equal(rolls, 1)
 })
 
-test('actions: the bridge follows the installed gate, not window.act resolved at call time', t => {
+test('actions: the bridge follows the installed gate, not a legacy global resolved at call time', t => {
   const rec = recordingSend(false)
   const dispose = graph.installActionGate(rec.send, () => { throw new Error('no animation for a refused roll') })
   t.after(() => dispose())
   const previous = globalThis.window
-  let windowActCalls = 0
+  let legacyGateCalls = 0
   try {
     const action = { type: 'bankTrade', give: 'wood', want: 'brick' }
     globalThis.window = {
       submitGameAction: () => { throw new Error('the bridge must not call a window submit function either') },
-      act() { windowActCalls++; return true },
+      legacyGate() { legacyGateCalls++; return true },
     }
     assert.equal(graph.submitViaBridge(action), false, 'the installed gate refused the send')
     assert.equal(rec.sent.length, 1, 'the refusal forwards exactly once')
-    assert.equal(windowActCalls, 0, 'the bridge never calls window.act')
+    assert.equal(legacyGateCalls, 0, 'the bridge never calls a legacy global forward')
     // A successful send still returns exactly what the gate returned.
     const ok = recordingSend(true)
     const disposeOk = graph.installActionGate(ok.send, () => {})
@@ -172,7 +172,7 @@ test('actions: the bridge follows the installed gate, not window.act resolved at
     assert.equal(graph.submitViaBridge(action), true)
     assert.equal(ok.sent.length, 1)
     assert.equal(ok.sent[0].action, action, 'the same action object reaches the connection')
-    assert.equal(windowActCalls, 0)
+    assert.equal(legacyGateCalls, 0)
   } finally {
     if (previous === undefined) delete globalThis.window
     else globalThis.window = previous
@@ -209,21 +209,21 @@ test('actions: pending from a disposed gate cannot affect the next gate or sessi
   const oldDispose = graph.installActionGate(old.send, () => {})
   t.after(() => oldDispose())
   assert.equal(graph.submitViaBridge({ type: 'roll' }), true)
-  assert.equal(graph.actionPending(), true)
+  assert.equal(graph.isActionPending(), true)
   oldDispose()
-  assert.equal(graph.actionPending(), false)
+  assert.equal(graph.isActionPending(), false)
   assert.equal(graph.submitViaBridge({ type: 'endTurn' }), false, 'no gate after dispose')
   const fresh = recordingSend(true)
   let rolls = 0
   const freshDispose = graph.installActionGate(fresh.send, () => { rolls++ })
   t.after(() => freshDispose())
-  assert.equal(graph.actionPending(), false, 'the new installation starts idle')
+  assert.equal(graph.isActionPending(), false, 'the new installation starts idle')
   assert.equal(graph.submitViaBridge({ type: 'roll' }), true, 'the old pending flag cannot refuse the new gate')
   assert.equal(fresh.sent.length, 1)
   assert.equal(rolls, 1)
   // Releasing the old, independent gate has no effect on the installed one.
   oldGate.release()
-  assert.equal(graph.actionPending(), true, 'an old gate release cannot clear the new pending state')
+  assert.equal(graph.isActionPending(), true, 'an old gate release cannot clear the new pending state')
   assert.equal(graph.submitViaBridge({ type: 'roll' }), false)
   assert.equal(fresh.sent.length, 1)
 })
@@ -233,12 +233,12 @@ test('actions: the installed gate rejects while pending through its own state', 
   const dispose = graph.installActionGate(rec.send, () => {})
   t.after(() => dispose())
   assert.equal(graph.submitViaBridge({ type: 'roll' }), true)
-  assert.equal(graph.actionPending(), true)
+  assert.equal(graph.isActionPending(), true)
   assert.equal(graph.submitViaBridge({ type: 'roll' }), false, 'the installed gate enforces the pending refusal')
   assert.equal(graph.submitViaBridge({ type: 'endTurn' }), false)
   assert.equal(rec.sent.length, 1)
   graph.releaseGameAction()
-  assert.equal(graph.actionPending(), false)
+  assert.equal(graph.isActionPending(), false)
   assert.equal(graph.submitViaBridge({ type: 'endTurn' }), true)
   assert.equal(rec.sent.length, 2)
 })
@@ -249,15 +249,15 @@ test('actions: installing another gate drops the previous pending state', t => {
   const disposeA = graph.installActionGate(a.send, () => {})
   t.after(() => disposeA())
   assert.equal(graph.submitViaBridge({ type: 'roll' }), true)
-  assert.equal(graph.actionPending(), true)
+  assert.equal(graph.isActionPending(), true)
   const disposeB = graph.installActionGate(b.send, () => {})
   t.after(() => disposeB())
-  assert.equal(graph.actionPending(), false, 'a fresh installation never inherits pending')
+  assert.equal(graph.isActionPending(), false, 'a fresh installation never inherits pending')
   assert.equal(graph.submitViaBridge({ type: 'roll' }), true)
   assert.equal(b.sent.length, 1)
   // Releasing through the old installer has no effect on B.
   disposeA()
-  assert.equal(graph.actionPending(), true)
+  assert.equal(graph.isActionPending(), true)
   assert.equal(graph.submitViaBridge({ type: 'roll' }), false)
 })
 
@@ -274,16 +274,16 @@ test('lifecycle: without an installed adapter the module-level entry still submi
   const dispose = isolated.installActionGate(command => { sent.push(command); return true }, () => {})
   try {
     assert.equal(isolated.submitGameAction({ type: 'roll' }), true)
-    assert.equal(isolated.actionPending(), true)
+    assert.equal(isolated.isActionPending(), true)
     assert.equal(isolated.armedLocalRoll(), true, 'the accepted roll arms its optimistic motion')
     isolated.releaseGameAction()
-    assert.equal(isolated.actionPending(), false)
+    assert.equal(isolated.isActionPending(), false)
     isolated.releaseLocalRoll()
     assert.equal(isolated.armedLocalRoll(), false)
     isolated.disconnected()
-    assert.equal(isolated.actionPending(), false)
+    assert.equal(isolated.isActionPending(), false)
     isolated.resetActions()
-    assert.equal(isolated.actionPending(), false)
+    assert.equal(isolated.isActionPending(), false)
   } finally { dispose() }
 })
 
@@ -316,12 +316,12 @@ test('lifecycle: the current session state releases pending and consumes an arme
     isolated.submitGameAction({ type: 'roll' })
     assert.equal(isolated.armedLocalRoll(), true)
     isolated.messageActions({ type: 'state' })
-    assert.equal(isolated.actionPending(), false, 'a state message releases the pending action')
+    assert.equal(isolated.isActionPending(), false, 'a state message releases the pending action')
     assert.equal(isolated.armedLocalRoll(), false, 'the optimistic roll motion is consumed by the following snapshot')
     assert.deepEqual(order, [['hook', 'state', false]], 'the roll is released and consumed before hooks read it')
     // Pending was already clear: another state is a harmless no-op.
     isolated.messageActions({ type: 'state' })
-    assert.equal(isolated.actionPending(), false)
+    assert.equal(isolated.isActionPending(), false)
     assert.equal(isolated.armedLocalRoll(), false)
   } finally { stop(); disposeGate() }
 })
@@ -336,7 +336,7 @@ test('lifecycle: an error releases pending and motion; a manual retry still send
     assert.equal(isolated.submitGameAction({ type: 'roll' }), true)
     assert.equal(rolls, 1)
     isolated.messageActions({ type: 'error' })
-    assert.equal(isolated.actionPending(), false)
+    assert.equal(isolated.isActionPending(), false)
     assert.equal(isolated.armedLocalRoll(), false)
     assert.equal(sent.length, 1, 'the error never replays the action')
     assert.equal(isolated.submitGameAction({ type: 'roll' }), true, 'manual retry after the error')
@@ -353,17 +353,17 @@ test('lifecycle: bot progress and ordinary room updates are not completion signa
   try {
     isolated.submitGameAction({ type: 'roll' })
     isolated.messageActions({ type: 'bot-progress' })
-    assert.equal(isolated.actionPending(), true, 'bot progress never releases pending')
+    assert.equal(isolated.isActionPending(), true, 'bot progress never releases pending')
     assert.equal(isolated.armedLocalRoll(), true, 'bot progress never consumes the armed roll')
     isolated.messageActions({ type: 'room' })
-    assert.equal(isolated.actionPending(), true, 'an ordinary room update keeps pending')
+    assert.equal(isolated.isActionPending(), true, 'an ordinary room update keeps pending')
     assert.equal(isolated.armedLocalRoll(), true)
     isolated.resetActions()
-    assert.equal(isolated.actionPending(), false, 'a reset to the waiting room clears pending')
+    assert.equal(isolated.isActionPending(), false, 'a reset to the waiting room clears pending')
     assert.equal(isolated.armedLocalRoll(), false)
     // A reset while nothing is pending is harmless.
     isolated.resetActions()
-    assert.equal(isolated.actionPending(), false)
+    assert.equal(isolated.isActionPending(), false)
   } finally { stop(); disposeGate() }
 })
 
@@ -373,9 +373,9 @@ test('lifecycle: disconnect releases pending and motion; a new gate never inheri
   const disposeFirst = isolated.installActionGate(command => { firstSent.push(command); return true }, () => {})
   const stopFirst = isolated.connectActionLifecycle(noHooks)
   isolated.submitGameAction({ type: 'roll' })
-  assert.equal(isolated.actionPending(), true)
+  assert.equal(isolated.isActionPending(), true)
   isolated.disconnected()
-  assert.equal(isolated.actionPending(), false)
+  assert.equal(isolated.isActionPending(), false)
   assert.equal(isolated.armedLocalRoll(), false)
   disposeFirst()
   stopFirst()
@@ -384,12 +384,12 @@ test('lifecycle: disconnect releases pending and motion; a new gate never inheri
   const disposeSecond = isolated.installActionGate(command => { secondSent.push(command); return true }, () => {})
   const stopSecond = isolated.connectActionLifecycle(noHooks)
   try {
-    assert.equal(isolated.actionPending(), false, 'the new installation starts idle')
+    assert.equal(isolated.isActionPending(), false, 'the new installation starts idle')
     assert.equal(isolated.submitGameAction({ type: 'roll' }), true, 'the old pending flag cannot refuse the new gate')
     assert.equal(secondSent.length, 1)
     assert.equal(firstSent.length, 1, 'nothing is delivered to a replaced gate')
     isolated.disconnected()
-    assert.equal(isolated.actionPending(), false)
+    assert.equal(isolated.isActionPending(), false)
   } finally { stopSecond(); disposeSecond() }
 })
 
@@ -430,15 +430,15 @@ test('lifecycle: installActionBridge composes gate and adapter and its disposer 
     { onMessage: message => seen.push(message.type), onDisconnect: () => seen.push('disconnect') },
   )
   assert.equal(isolated.submitGameAction({ type: 'roll' }), true)
-  assert.equal(isolated.actionPending(), true)
+  assert.equal(isolated.isActionPending(), true)
   assert.equal(rolls, 1)
   isolated.messageActions({ type: 'state' })
-  assert.equal(isolated.actionPending(), false)
+  assert.equal(isolated.isActionPending(), false)
   assert.equal(isolated.armedLocalRoll(), false)
   assert.deepEqual(seen, ['state'])
   assert.equal(isolated.submitGameAction({ type: 'endTurn' }), true)
   dispose()
-  assert.equal(isolated.actionPending(), false, 'dispose clears pending')
+  assert.equal(isolated.isActionPending(), false, 'dispose clears pending')
   assert.equal(isolated.submitGameAction({ type: 'endTurn' }), false, 'a disposed gate refuses')
   assert.equal(sent.length, 2)
   isolated.disconnected()
@@ -481,7 +481,7 @@ test('ordering: a current-session state released during send cancels the trailin
   try {
     assert.equal(isolated.submitGameAction({ type: 'roll' }), true, 'the accepted send still reports success')
     assert.equal(rolls, 0, 'the local roll notification waits for the send to return')
-    assert.equal(isolated.actionPending(), false, 'the synchronous state released the pending action')
+    assert.equal(isolated.isActionPending(), false, 'the synchronous state released the pending action')
     assert.equal(isolated.armedLocalRoll(), false, 'the accepted roll cannot re-arm motion after its state arrived')
     assert.equal(isolated.takeLocalRoll(), false, 'no local roll can be consumed after the state already arrived')
   } finally { stop(); dispose() }
@@ -504,7 +504,7 @@ test('ordering: error, disconnect, reset and dispose during send all cancel the 
       assert.equal(isolated.submitGameAction({ type: 'roll' }), true, `${signal}: accepted send`)
       assert.equal(rolls, 0, `${signal}: no trailing local roll after the completion signal`)
       assert.equal(isolated.armedLocalRoll(), false, `${signal}: nothing armed`)
-      assert.equal(isolated.actionPending(), false, `${signal}: pending released`)
+      assert.equal(isolated.isActionPending(), false, `${signal}: pending released`)
     } finally { stop(); dispose() }
   }
 })
@@ -522,7 +522,7 @@ test('ordering: a normal accepted roll still notifies exactly once and arms once
     assert.equal(rolls, 1, 'a refused duplicate never notifies')
     isolated.messageActions({ type: 'state' })
     assert.equal(isolated.armedLocalRoll(), false)
-    assert.equal(isolated.actionPending(), false)
+    assert.equal(isolated.isActionPending(), false)
   } finally { stop(); dispose() }
 })
 
@@ -550,11 +550,11 @@ test('ordering: a throwing local-roll callback never allows a duplicate send and
   try {
     assert.throws(() => isolated.submitGameAction({ type: 'roll' }), /motion failed/, 'the callback error surfaces')
     assert.equal(sent.length, 1, 'the send happened exactly once')
-    assert.equal(isolated.actionPending(), true, 'the accepted send stays pending: no duplicate send is allowed on failure')
+    assert.equal(isolated.isActionPending(), true, 'the accepted send stays pending: no duplicate send is allowed on failure')
     assert.equal(isolated.submitGameAction({ type: 'roll' }), false, 'a retry while the accepted action is pending is refused')
     assert.equal(sent.length, 1, 'still one send')
     isolated.messageActions({ type: 'state' })
-    assert.equal(isolated.actionPending(), false, 'the current-session state releases it')
+    assert.equal(isolated.isActionPending(), false, 'the current-session state releases it')
   } finally { stop(); dispose() }
 })
 
@@ -566,7 +566,7 @@ test('ordering: a throwing onLocalRoll after a refused send leaves the gate idle
   try {
     assert.equal(isolated.submitGameAction({ type: 'roll' }), false, 'a refused send never notifies the roll motion')
     assert.equal(sent.length, 1)
-    assert.equal(isolated.actionPending(), false)
+    assert.equal(isolated.isActionPending(), false)
     assert.equal(isolated.armedLocalRoll(), false)
   } finally { stop(); dispose() }
 })

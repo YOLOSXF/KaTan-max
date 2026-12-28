@@ -188,7 +188,7 @@ try{
   await until("!$('#buildCardPreview').classList.contains('is-visible')");
   await screenshot('game-desktop');
   // 本人掷骰：先在屏幕中央滚动，再落定、回弹并飞回原骰子区域。
-  await run("act({type:'roll'})");
+  await run("window.submitGameAction({type:'roll'})");
   await until("$('#diceView').dataset.phase==='rolling'");
   const rollStart=await run(`(()=>{const stage=$('#diceStage'),card=$('#diceStageCard'),r=card.getBoundingClientRect();return {visible:!stage.hidden,phase:card.dataset.phase,busy:$('#diceView').getAttribute('aria-busy'),cx:r.x+r.width/2,cy:r.y+r.height/2,vw:innerWidth,vh:innerHeight,text:card.textContent,faces:[...card.querySelectorAll('.dice-tile')].map(t=>t.querySelectorAll('.dice-pip').length)}})()`);
   assert.equal(rollStart.visible,true,'own roll opens the center dice stage');
@@ -231,12 +231,12 @@ try{
   await run(`S=JSON.parse(${JSON.stringify(rolledSnapshot)});window.katanBoard.reconcile(null,S);render()`);
   assert.equal(await run("$('#diceView .dice-total').textContent.trim()"),String(rolled.a+rolled.b));
   if(await run('S.needMoveRobber')){
-    await run("act({type:'moveRobber',hex:S.map.hexes.find(h=>h.id!==S.map.robber).id})");await pause(180);
-    if(await run('S.stealFrom.length'))await run("act({type:'steal',from:S.stealFrom[0]})");
+    await run("window.submitGameAction({type:'moveRobber',hex:S.map.hexes.find(h=>h.id!==S.map.robber).id})");await pause(180);
+    if(await run('S.stealFrom.length'))await run("window.submitGameAction({type:'steal',from:S.stealFrom[0]})");
   }
   await until('!S.eventPending');await screenshot('game-dice');
   const tradeRes=await run('Object.entries(me().res).find(([,n])=>n>0)?.[0]');
-  if(tradeRes){await run(`act({type:'offerTrade',give:{${tradeRes}:1},want:{ore:29},targets:[1,2]})`);await until('S.log.some(l=>l.text.includes("均已拒绝"))');assert.equal(await run('S.offer'),null);}
+  if(tradeRes){await run(`window.submitGameAction({type:'offerTrade',give:{${tradeRes}:1},want:{ore:29},targets:[1,2]})`);await until('S.log.some(l=>l.text.includes("均已拒绝"))');assert.equal(await run('S.offer'),null);}
   await run('openTrade()');await until("$('#modalCard .trade-grid')?.getClientRects().length");await screenshot('trade-desktop');await run('closeModal()');
   const originalCode=await run('roomCode'), originalToken=await run('myToken');
   const seat=await run('S.viewer');await call('Page.reload');await until('typeof S!=="undefined" && S?.phase==="play"');assert.equal(await run('S.viewer'),seat);assert.equal(await run('currentRoom.isHost'),true);

@@ -650,9 +650,8 @@ function pickAt(mx, my) {
   }
   return hits.sort((a,b)=>a.d-b.d)[0] || null;
 }
-// T8: the touch confirmation bar is Vue-owned (BuildConfirm.vue) and reads the
-// single selection module; the classic board no longer writes #buildConfirm.
-// confirmBoardAction/cancelBoardAction are thin forwards installed by main.ts.
+// T8: the touch confirmation bar is Vue-owned (BuildConfirmHost.vue) and reads
+// the single selection module; the classic board no longer writes #buildConfirm.
 function distSeg(px, py, x1, y1, x2, y2) {
   const dx = x2 - x1, dy = y2 - y1;
   const t = Math.max(0, Math.min(1, ((px - x1) * dx + (py - y1) * dy) / (dx * dx + dy * dy)));

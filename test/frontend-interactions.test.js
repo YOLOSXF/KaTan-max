@@ -354,7 +354,7 @@ test('dialogs: a disposed focus callback cannot outlive or clear a replacement h
   } finally { stopNew(); closeHarness(h) }
 })
 
-test('actions: submitGameAction forwards the exact action once to the installed typed gate (not window.act)', async () => {
+test('actions: submitGameAction forwards the exact action once to the installed typed gate', async () => {
   // The recording send below is the connection boundary of the real gate.
   const sent = []
   const stop = actions.installActionGate(command => { sent.push(command); actions.releaseGameAction(); return true }, () => {})
@@ -378,11 +378,10 @@ test('actions: submitGameAction forwards the exact action once to the installed 
     try {
       assert.throws(() => bridge.submitGameAction(action), /socket closed/)
     } finally { stopThrowing() }
-    // The bridge follows the installed gate, never window.act resolved at call time.
+    // The bridge follows the installed gate rather than any legacy global.
     const swapped = []
     const stopSwapped = actions.installActionGate(value => { swapped.push(value); actions.releaseGameAction(); return true }, () => {})
     try {
-      globalThis.window = { act() { throw new Error('new code must not call window.act') } }
       assert.equal(bridge.submitGameAction({ type: 'roll' }), true)
       assert.deepEqual(swapped, [{ type: 'action', action: { type: 'roll' } }])
     } finally { stopSwapped() }
@@ -396,12 +395,11 @@ test('actions: submitGameAction forwards the exact action once to the installed 
   }
 })
 
-test('actions: uninitialized gate returns false without calling window.act', async () => {
+test('actions: uninitialized gate returns false without a legacy global', async () => {
   // loadFrontend('bridge/actions.ts') is an isolated module graph with no gate installed.
   const previous = globalThis.window
   try {
-    // Only a legacy window.act is present; the typed entry never calls it.
-    globalThis.window = { act() { throw new Error('new code must not call window.act') } }
+    globalThis.window = { legacyGate() { throw new Error('new code must not call a legacy global') } }
     assert.equal(bridge.submitGameAction({ type: 'roll' }), false)
     globalThis.window = {}
     assert.equal(bridge.submitGameAction({ type: 'roll' }), false)

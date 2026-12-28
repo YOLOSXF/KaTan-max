@@ -4,11 +4,9 @@ import { finalGame, settlement } from './settlement'
 import { submitGameAction as submitTyped } from './actions'
 
 // Phase 4 T8: pure view state for the Vue footer action bar and the board hint.
-// The classic game.js only forwards its compatibility entries (togglePick,
-// confirmBoardAction, cancelBoardAction, explainUnavailable) to these helpers,
-// so the action bar, the hint, the build buttons, the build confirmation and
-// the click handlers all read the same snapshot and the same single
-// availability table (state/actionAvailability).
+// The action bar, the hint, the build buttons, the build confirmation and the
+// click handlers all read the same snapshot and the same single availability
+// table (state/actionAvailability).
 
 export type ActionBarBranch = 'over' | 'setup' | 'spectator' | 'normal' | 'idle'
 export type BuildKind = 'road' | 'settlement' | 'city' | 'buyDev'
@@ -135,13 +133,6 @@ export function createActionBarController(options: ActionBarControllerOptions = 
       else if (action === 'buyDev') submit({ type: 'buyDev' })
       else if (action === 'trade') openTrade()
       else if (action === 'endTurn') submit({ type: 'endTurn' })
-      return ''
-    },
-    /** Classic compatibility entry (togglePick): explains first, then toggles. */
-    togglePick(mode: PickModeName, availability: (key: BarAction) => Availability): string {
-      const reason = check(mode, availability)
-      if (reason) return reason
-      toggle(mode)
       return ''
     },
   }
