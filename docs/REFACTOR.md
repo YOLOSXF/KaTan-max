@@ -21,10 +21,15 @@
 | `frontend/state/trade.ts`、`development.ts`、`forced-actions.ts` | 交易编辑/提案生命周期、发展卡与资源选择、弃牌/抢牌选择与提交校验 |
 | `frontend/components/game/dialogs/DialogHost.vue` | 唯一的普通弹窗 DOM 所有者：渲染 `#modal` 遮罩与 `#modalCard`（挂载于 `#vueModalHost`），拥有背景点击、Tab/Escape 与焦点返回 |
 | 同目录 `TradeComposer`、`TradeOfferDialog`、`TradeOfferBar`、`DevelopmentCardsDialog`、`YearOfPlentyDialog`、`MonopolyDialog`、`DiscardDialog`、`StealDialog`、`HelpDialog` | 交易、提案/收起栏、发展卡、弃牌、抢牌、帮助的全部 Vue 模板；`#modalCard`、`#offerDialogCard`、`#offerBar` 归 Vue 独占 |
-| `frontend/components/game/ActionTimer.vue`、`HandTray.vue` | 计时牌与发展卡入口、手牌的资源/卡牌展示（页头计时牌由经典横幅保持容器、Vue 实例挂载牌面） |
-| `frontend/bridge/legacy.ts`、`bridge/actions.ts` | TS 模块与剩余经典脚本的有限兼容接口；动作只转发到既有单一 `act` 门闩 |
-| `frontend/legacy/game.js` | 保留的骰子/资源动画、操作栏/日志/页头/侧栏 HTML、对局时长文本、建造预览与经典动作门闩；弹窗只余开窗/关闭/强制渲染的薄转发，并保留无弹窗时取消棋盘选择的 Escape |
-| `frontend/legacy/board.js` | 保留的 Canvas、海岸、缩放、点击与触摸；颜色仅在显示时转换；不读写任何 Vue 弹窗节点 |
+| `frontend/components/game/ActionTimer.vue`、`GameHeader.vue`、`TurnBanner.vue`、`GameDuration.vue` | 页头（房间号、连接文案、按钮）、回合横幅与稳定 `#turnTimer`、对局时长（直接读共享时钟）；横幅内计时牌为组件子节点，不再有宿主 WeakMap |
+| `frontend/state/hud.ts`、`components/game/GameSidebar.vue`、`AchievementBar.vue`、`BankBar.vue`、`DiceStats.vue`、`MobileInfoButton.vue` | 侧栏标题/目标、徽章、银行库存、骰子统计与移动信息开关；`statsOpen`/`infoOpen` 各只有一处写入 |
+| `frontend/components/game/GameLog.vue`、`BotProgress.vue` | 键控日志行、牌堆余量、机器人进度；滚动锚点自恢复（`#log` 的 `position:relative; overflow-anchor:none`） |
+| `frontend/state/actions.ts`、`actionAvailability.ts`、`bridge/actions.ts` | **唯一动作等待与提交门闩**（`createActionGate`：pending 前置拒绝、成功只代表交给连接、不自动重试；`installActionGate` 接 `session.send`）；集中式操作可用性与禁用原因（`availability`）；`bridge/actions.ts` 仅转发 `submitGameAction`，无第二份 pending |
+| `frontend/state/boardSelection.ts`、`bridge/board.ts` | **唯一棋盘选择状态**（模式、待确认目标、从最新快照计算动作与失效复核）；`bridge/board.ts` 暴露只读快照与 `choose/confirm/cancelPending/clear/reconcile` 给经典棋盘与夹具 |
+| `frontend/state/gameView.ts`、`components/game/ActionBar.vue`、`BuildButton.vue`、`BuildPreview.vue`、`buildPreview.ts`、`BuildConfirmHost.vue`、`GameHint.vue`、`buildArt.ts`、`dockHover.ts` | 操作栏四种分支（结束/摆放/观战/正常）、建造按钮与成本卡预览（140 ms 悬停/键盘、480 ms 触屏长按、10 px 移动取消、700 ms 合成点击抑制）、触屏确认条（读同一选择实例）、提示优先级；底栏与结算共用 `settlement.restartPending` |
+| `frontend/bridge/legacy.ts`、`bridge/board.ts`、`bridge/actions.ts` | TS 模块与剩余经典脚本的有限兼容接口；快照按 `beforeSnapshot → recordClockSnapshot → setSnapshot → afterSnapshot` 单次发布；动作只经唯一 typed gate |
+| `frontend/legacy/game.js` | 保留的骰子/资源飞行动画、`syncDiceStatic` 骰面、棋盘 Escape 兜底、经典弹窗薄转发、资源动画测量；**不再持有操作栏/日志/页头/侧栏 HTML、计时文本、建造预览或全局 `act/togglePick/confirmBoardAction/cancelBoardAction`** |
+| `frontend/legacy/board.js` | 保留的 Canvas 绘制、海岸、缩放平移、点击/触摸命中与手势；目标与确认动作改由 `window.katanBoard`（`state/boardSelection`）提供；不读写任何 Vue 弹窗节点 |
 | `server.js`、`server/static.js` | 原有联机服务、编译产物、缓存、gzip 和 SEA 回退 |
 | `game/`、`bot.js`、`bots/`、`config.js` | 原有权威规则、地图、AI、配置，保持实现不变 |
 
@@ -33,11 +38,13 @@
 ```text
 服务端按玩家/观众视角序列化
  -> session.ts / messages.ts
- -> bridge/legacy.ts 在动画钩子之间发布一次快照
- -> state/game.ts
-      -> Vue 玩家卡片 / 手牌 / 计时牌 / 结算
+ -> bridge/legacy.ts 在动画钩子之间发布一次快照（beforeSnapshot → recordClockSnapshot → setSnapshot → afterSnapshot）
+ -> state/game.ts（唯一快照）+ state/clock.ts（共享时钟）
+      -> 页头/回合横幅/计时牌/时长、侧栏/银行/统计、日志/机器人进度、玩家卡片/手牌/结算
       -> Vue 普通弹窗（DialogHost：#modal/#modalCard）与交易提案层
-      -> 保留的棋盘、动作栏、日志与骰子/资源动画
+      -> 操作栏/建造按钮/确认条/提示（读 state/actions、actionAvailability、boardSelection、gameView）
+      -> 保留的 Canvas 棋盘（读 window.katanBoard 的只读快照与目标函数）与骰子/资源动画
+用户交互 -> availability 复核 -> state/actions 唯一 gate -> session.send -> 服务端
 ```
 
 通信模块拥有连接和重连，不依赖某个面板是否挂载。旧连接的消息、打开/关闭回调和失效重试不能修改新连接。玩家与观众分别保存凭据。每次连接独立记录是否入房：入房后的普通操作错误只提示，之后仍能断线重连；入房拒绝或 `4001` 重复标签页接管会停止自动重试。
@@ -48,11 +55,11 @@
 
 ## Vue 所有权
 
-Vue 管理大厅、`#playerCards`、`#handTray`（含手牌与发展卡入口）、`#turnTimer`/`#tradeTimer`/`#offerDialogTimer` 计时牌、`#result` 结算，以及全部普通弹窗：`DialogHost.vue` 经 `#vueModalHost` 挂载，渲染 `#modal` 遮罩与 `#modalCard`（原 id，无第二张卡），由它处理背景点击、Tab/Escape 与焦点返回；`TradeOfferDialog.vue`/`TradeOfferBar.vue` 拥有 `#offerDialog`/`#offerDialogCard`/`#offerBar`。旧代码不再保留弹窗、交易提案、玩家卡片、手牌或结算的备用 HTML 渲染器与旧监听。`game.inert` 只由结算生命周期设置和清除，普通弹窗关闭不会改动它；结算或强制任务在顶层时，普通弹窗和棋盘 Escape 都不会越过它。资源飞行可以测量目标和播放动画，但不改写 Vue 管理的计数文本。组件共享 Vue ref/shallowRef，没有新增状态库。
+Vue 管理大厅、`#playerCards`、`#handTray`（含手牌与发展卡入口）、`#turnTimer`/`#tradeTimer`/`#offerDialogTimer` 计时牌、`#result` 结算，以及全部普通弹窗：`DialogHost.vue` 经 `#vueModalHost` 挂载，渲染 `#modal` 遮罩与 `#modalCard`（原 id，无第二张卡），由它处理背景点击、Tab/Escape 与焦点返回；`TradeOfferDialog.vue`/`TradeOfferBar.vue` 拥有 `#offerDialog`/`#offerDialogCard`/`#offerBar`。第四阶段继续把 `header.game-header`、`#boardCaptionHost`（`#boardSubtitle`/`#gameDuration`）、`#sidebarHeadingHost`、`#logBox`、`#mobileInfoBtnHost`、`#actionbar`、`#buildConfirm`、`#hint` 交给 Vue，`GameSidebar` 以 Teleport 写入 `#badgeBar`/`#bankBar`/`#diceStats` 的固定宿主。旧代码不再保留弹窗、交易提案、玩家卡片、手牌、结算、页头、侧栏、日志、操作栏或建造确认的备用 HTML 渲染器与旧监听。`game.inert` 只由结算生命周期设置和清除，普通弹窗关闭不会改动它；结算或强制任务在顶层时，普通弹窗和棋盘 Escape 都不会越过它。资源飞行可以测量目标和播放动画，但不改写 Vue 管理的计数文本。组件共享 Vue ref/shallowRef，没有新增状态库。
 
 真实游戏状态与结算开关、展开项、重开等待分开。结算使用服务端冠军、名次、得分构成，保留 game.inert、Escape/Tab、焦点返回和每局只自动打开一次的行为。
 
-`S`、`currentRoom` 是状态模块的转发属性；`ws`、`myToken` 等只读属性转发到通信模块，`send()` 只转发命令。`window.katanDialogs` 只转发到弹窗控制器，经典开窗入口（操作栏的交易按钮、手牌入口、结算按钮及既有测试桩调用的 `openTrade/closeModal/renderModals` 等）都是薄转发，没有第二份权威状态或网络实现。经典脚本通过 Vite `?url` 输出并按序加载，先 `game.js` 后 `board.js`；两者及模块初始化都不读写 `#modal`/`#modalCard`（节点由 DialogHost 挂载时创建），恢复连接发生在界面和棋盘初始化之后。剩余经典模块是 Canvas 棋盘、骰子/资源飞行动画、操作栏/建造确认/日志/HUD HTML、对局时长文本与单一动作门闩。
+`S`、`currentRoom` 是状态模块的转发属性；`ws`、`myToken` 等只读属性转发到通信模块，`send()` 只转发命令。`window.katanDialogs` 只转发到弹窗控制器，`window.katanBoard` 只转发到选择模块（只读 `mode/pending` 与 `targets/blockedSettlementTargets/choose/confirm/cancelPending/clear/reconcile`），经典开窗入口（夹具使用的 `openCards/openYear/openMono/openTrade/closeModal/renderModals`）都是薄转发，没有第二份权威状态或网络实现；`window.submitGameAction` 指向唯一 typed gate。经典脚本通过 Vite `?url` 输出并按序加载，先 `game.js` 后 `board.js`；两者及模块初始化都不读写 `#modal`/`#modalCard`（节点由 DialogHost 挂载时创建），恢复连接发生在界面和棋盘初始化之后。**剩余经典职责**：`legacy/game.js` 的骰子/资源飞行动画、`syncDiceStatic`、棋盘 Escape 兜底（无弹窗/结算时清选择）、弹窗薄转发与 `window.katanPresentation` 快照钩子；`legacy/board.js` 的 Canvas 绘制、海岸、缩放/平移/双指、命中与触摸手势、强盗移动与高亮。T9 已删除 `window.act/togglePick/confirmBoardAction/cancelBoardAction/explainUnavailable/isBuildLongPressClick` 与旧 `actionPending` 名；保留的最小适配、调用方与撤除条件见 `docs/PHASE4_VALIDATION.md` §4。
 
 新增 TS/SFC 执行严格类型检查。剩余经典 JavaScript 不属于全量 TS 检查范围，本轮并非整个前端的完全重写。
 
@@ -96,6 +103,6 @@ node scripts/smoke-deployment.mjs release dist/katanpro-release
 
 测试使用本地模型模拟器，不请求真实模型。新测试覆盖身份、重连、旧连接、入房与操作错误、异常消息、销毁、真实资源与动画数量分离，以及 Vue 同局更新时关键节点稳定。旧交互、焦点、隐私、动画、样式和视口断言仍保留；测试更新状态后等待 Vue 完成实际布局再测量和滚动。
 
-交易、发展卡、弃牌/抢牌、帮助与结算弹窗、计时牌均已迁移到 Vue（第三阶段 T2–T7；T1 的临时双 card 已由 T7 收敛为单一 `#modal`/`#modalCard`）。仍需保留的经典部分是日志、操作栏/建造确认/HUD（含页头、银行栏、徽章、Bot 进度与统计）、掷骰与资源动画、动作门闩 `act` 和 Canvas；后续可继续迁移日志与操作栏并整理样式，Canvas 可继续保持原生实现。房间仍在内存中，重启清空，本轮不新增数据库或服务。
+交易、发展卡、弃牌/抢牌、帮助与结算弹窗、计时牌均已迁移到 Vue（第三阶段 T2–T7；T1 的临时双 card 已由 T7 收敛为单一 `#modal`/`#modalCard`）。第四阶段 T1–T9 又把页头/回合横幅/时长、侧栏标题/徽章/银行/骰子统计、日志/牌堆/机器人进度、操作栏/建造预览/确认条/提示迁到 Vue，并把动作等待与提交、操作可用性、棋盘选择拆成类型化单一状态（`state/actions.ts`、`actionAvailability.ts`、`boardSelection.ts`、`gameView.ts`）；T9 已清理旧入口。仍需保留的经典部分只有 Canvas 棋盘（视口/命中/手势/绘制）、骰子与资源飞行动画、`syncDiceStatic`、棋盘 Escape 兜底与弹窗薄转发；后续可继续把这些动画/棋盘迁入组件树并整理样式。房间仍在内存中，重启清空，本轮不新增数据库或服务。
 
-第一阶段历史验证见 `docs/VALIDATION.md`；第二阶段实际验证、体积和交付记录见 `docs/PHASE2_VALIDATION.md`；第三阶段整体验收（T0—T8、实测命令与数量、同口径体积、限制、源码哈希与回退清单）见 [docs/PHASE3_VALIDATION.md](PHASE3_VALIDATION.md)；完成过程与 T1 历史见 [docs/PHASE3_T1_VALIDATION.md](PHASE3_T1_VALIDATION.md) 与 [docs/PHASE3_REFACTOR_PLAN.md](PHASE3_REFACTOR_PLAN.md)。CI 在既有类型检查、Node、主浏览器和计时回归之后运行 `npm run test:interaction-ui`（先构建再执行交互脚本）。第三阶段在隔离副本验收，原始日志、截图和尺寸证据保存在 `artifacts/verification/phase3/` 与 `artifacts/phase3-ui/`（不入库）；线上服务、旧编译资源与原目录未被这些验证改动。
+第一阶段历史验证见 `docs/VALIDATION.md`；第二阶段实际验证、体积和交付记录见 `docs/PHASE2_VALIDATION.md`；第三阶段整体验收（T0—T8、实测命令与数量、同口径体积、限制、源码哈希与回退清单）见 [docs/PHASE3_VALIDATION.md](PHASE3_VALIDATION.md)；完成过程与 T1 历史见 [docs/PHASE3_T1_VALIDATION.md](PHASE3_T1_VALIDATION.md) 与 [docs/PHASE3_REFACTOR_PLAN.md](PHASE3_REFACTOR_PLAN.md)。**第四阶段**：T0 基线与场景矩阵见 [docs/PHASE4_BASELINE.md](PHASE4_BASELINE.md)，阶段 A（T4）验收见 [docs/PHASE4_A_VALIDATION.md](PHASE4_A_VALIDATION.md)，最终验收（T9，受测提交 `a5362a7`，H01–H09/A01–A10 实测、冻结范围、保留适配、同口径体积、两种产物哈希、限制）见 [docs/PHASE4_VALIDATION.md](PHASE4_VALIDATION.md)；计划与任务状态见 [docs/superpowers/plans/2026-12-27-phase4-worktree.md](superpowers/plans/2026-12-27-phase4-worktree.md)。CI 在既有类型检查、Node、主浏览器和计时回归之后运行 `npm run test:interaction-ui`（先构建再执行交互脚本），再构建并冒烟两种产物。第三、四阶段在隔离副本验收，原始日志、截图和尺寸证据保存在 `artifacts/verification/phase3/`、`artifacts/phase3-ui/`、`artifacts/verification/phase4/` 与 `artifacts/phase4-delivery/`（不入库）；线上服务、旧编译资源与原目录未被这些验证改动。**第四阶段未合并、未发布。**

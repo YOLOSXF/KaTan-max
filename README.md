@@ -16,7 +16,7 @@
 
 ---
 
-KaTan-Max 是 KatanPro 的轻量渐进式重构版本：Vue 3 + TypeScript 管理大厅、房间、玩家面板、手牌、结算、计时牌，以及交易、提案、发展卡、弃牌/抢牌和帮助等全部弹窗交互，通信与游戏状态已模块化；继续复用原有 Canvas、操作栏/日志/HUD、骰子与资源动画和服务端规则。Vite 只负责开发与构建，生产仍是一个 Node.js + ws 服务，后端运行时仅依赖 ws。掷骰产出资源，交易与谈判换取所需，把村庄升级为城市；率先达到目标分数者获胜。支持 2–8 人房间、可加入对局的机器人、大模型驱动的 AI 对手，以及从 19 格到 73 格的多种地图。
+KaTan-Max 是 KatanPro 的轻量渐进式重构版本：Vue 3 + TypeScript 管理大厅、房间、玩家面板、手牌、结算、计时牌、页头与回合横幅、侧栏/银行/骰子统计、日志与机器人进度、底部操作栏/建造预览/确认条/提示，以及交易、提案、发展卡、弃牌/抢牌和帮助等全部弹窗交互；通信、动作提交门闩、操作可用性与棋盘选择均为类型化单一状态。继续复用原有 Canvas 棋盘（绘制、缩放、命中与触摸手势）、骰子与资源飞行动画、棋盘 Escape 兜底和服务端规则。Vite 只负责开发与构建，生产仍是一个 Node.js + ws 服务，后端运行时仅依赖 ws。掷骰产出资源，交易与谈判换取所需，把村庄升级为城市；率先达到目标分数者获胜。支持 2–8 人房间、可加入对局的机器人、大模型驱动的 AI 对手，以及从 19 格到 73 格的多种地图。
 
 <table>
   <tr>
@@ -70,7 +70,7 @@ npm start
 HOST=0.0.0.0 PORT=52001 npm start
 ```
 
-推荐在开发机执行 `npm run release`，只传输 `dist/katanpro-release/`，目标机执行 `npm ci --omit=dev && npm start`。文件传输、systemd、HTTPS 与单文件部署见 [DEPLOY.md](DEPLOY.md)。重构边界与后续迁移说明见 [docs/REFACTOR.md](docs/REFACTOR.md)，第三阶段整体验收与实测见 [docs/PHASE3_VALIDATION.md](docs/PHASE3_VALIDATION.md)。
+推荐在开发机执行 `npm run release`，只传输 `dist/katanpro-release/`，目标机执行 `npm ci --omit=dev && npm start`。文件传输、systemd、HTTPS 与单文件部署见 [DEPLOY.md](DEPLOY.md)。重构边界与后续迁移说明见 [docs/REFACTOR.md](docs/REFACTOR.md)，第三阶段整体验收与实测见 [docs/PHASE3_VALIDATION.md](docs/PHASE3_VALIDATION.md)，第四阶段整体验收（受测提交、同口径体积、两种产物哈希、保留适配与限制）见 [docs/PHASE4_VALIDATION.md](docs/PHASE4_VALIDATION.md)。
 
 > 注意：房间与对局状态保存在内存中，重启服务会清空进行中的游戏。对公网开放时建议在前面加一层 HTTPS 反向代理（如 Nginx、Caddy）：房间密码通过 WebSocket 连接地址传输，页面在 HTTPS 下会自动改用 `wss://`。
 
@@ -170,27 +170,30 @@ npm run test:interaction-ui # 交互弹窗浏览器回归（先 build:client）
 
 - **单元与网络测试**：双人联机与 AI 回退、密码与观战权限、刷新恢复席位、资源短缺、抢牌隐私、发展卡、最长路并列、胜利时机、多人交易、行动倒计时与超时自动推进
 - **对局模拟**：2／3／4／6／8 人完整对局，逐步检查资源守恒与建筑上限，覆盖 AI 等待人类弃牌等调度场景
-- **浏览器回归**：自动启动独立测试服务与无头 Chrome，覆盖三人开局、棋盘点击、报价响应、页面刷新、移动端触摸手势、本局结算排行榜与 320–1440 像素宽度，以及倒计时和交互弹窗（交易/提案、发展卡、弃牌/抢牌、帮助、焦点与 DOM 所有权）；截图保存在 `artifacts/ui/`、`artifacts/settlement-ui/` 与 `artifacts/phase3-ui/`。macOS 自动寻找 Chrome，其他环境可设置 `CHROME_BIN`。CI 运行上述类型检查、Node 与三套浏览器回归，再构建并冒烟验证 SEA 与最小发布目录；第三阶段结果与限制见 [docs/PHASE3_VALIDATION.md](docs/PHASE3_VALIDATION.md)。
+- **浏览器回归**：自动启动独立测试服务与无头 Chrome，覆盖三人开局、棋盘点击、报价响应、页面刷新、移动端触摸手势、本局结算排行榜与 320–1440 像素宽度，以及倒计时和交互弹窗（交易/提案、发展卡、弃牌/抢牌、帮助、焦点与 DOM 所有权），第四阶段新增操作栏/建造预览/确认条/动作门闩/选择失效/页头与侧栏/日志与机器人进度/共享重开等回归；截图保存在 `artifacts/ui/`、`artifacts/settlement-ui/` 与 `artifacts/phase3-ui/`。macOS 自动寻找 Chrome，其他环境可设置 `CHROME_BIN`。CI 运行上述类型检查、Node 与三套浏览器回归，再构建并冒烟验证 SEA 与最小发布目录；第三阶段结果与限制见 [docs/PHASE3_VALIDATION.md](docs/PHASE3_VALIDATION.md)，第四阶段（最终受测提交 `a5362a7`、300 项 Node 测试、16 个交互场景、两份产物实启）见 [docs/PHASE4_VALIDATION.md](docs/PHASE4_VALIDATION.md)。
 
 ## 项目结构
 
 ```text
 frontend/
-  main.ts                  # Vue 启动与过渡脚本按序加载
+  main.ts                  # Vue 启动与过渡脚本按序加载；动作/棋盘/弹窗桥在恢复连接前安装
   App.vue                  # 大厅布局
-  components/              # Vue 大厅、房间与 game/ 玩家/手牌/结算/计时组件及 dialogs/ 全部交互弹窗
+  components/              # Vue 大厅、房间与 game/ 页头/横幅/时长/侧栏/统计/日志/操作栏/建造预览/确认条/提示/玩家/手牌/结算及 dialogs/ 全部交互弹窗
   state/lobby.ts           # 大厅与目录请求
   state/game.ts            # 真实游戏快照与独立动画显示计数
-  state/settlement.ts      # 结算开关、重开和焦点管理
+  state/settlement.ts      # 结算开关、重开共享等待和焦点管理
   state/clock.ts           # 唯一显示 tick：快照锚定的服务端时间与倒计时计算
   state/dialogs.ts         # 普通弹窗/强制任务的单一控制器（不生成 DOM）
+  state/actions.ts、actionAvailability.ts # 唯一动作等待/提交门闩与集中可用性/提示
+  state/boardSelection.ts  # 唯一棋盘选择（模式、待确认目标、最新快照失效复核）
+  state/gameView.ts、hud.ts # 操作栏/提示视图模型与侧栏/统计/日志行/连接视图
   state/trade.ts、development.ts、forced-actions.ts # 交易草稿与提案、发展卡与择牌、弃牌/抢牌校验
   transport/               # 类型化消息、WebSocket、身份与重连
-  bridge/legacy.ts         # 剩余经典脚本的有限转发接口
+  bridge/legacy.ts、board.ts # 剩余经典脚本的有限适配（只读快照/动作/弹窗转发），无第二份等待或选择状态
   types/protocol.ts        # 公开消息与兼容边界类型
   types/game.ts            # 游戏快照、动作、资源和结果类型
-  legacy/game.js           # 保留的动画、操作栏/日志/HUD、动作门闩与弹窗薄转发
-  legacy/board.js          # 复用的 Canvas 棋盘、缩放和触摸
+  legacy/game.js           # 保留的骰子与资源飞行动画、骰面同步、棋盘 Escape 兜底与弹窗薄转发
+  legacy/board.js          # 保留的 Canvas 绘制、缩放/平移与触摸命中；目标与确认由 state/boardSelection 提供
   style.css                # 保留原样式，后续随组件逐步整理
 index.html                 # Vite 入口及过渡期游戏 DOM
 public/assets/             # 实际运行美术资源
