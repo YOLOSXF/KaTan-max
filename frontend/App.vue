@@ -32,5 +32,5 @@ window.quickJoin = (code, locked, watching) => lobby.value?.quickJoin(code, lock
       </template>
     </div>
   </div>
-  <div class="lobby-footer">一段道路，一次交换，一场新的冒险。 <a href="https://github.com/xhd0728/KatanPro" target="_blank" rel="noopener noreferrer" aria-label="在 GitHub 查看 KatanPro 开源项目">GitHub · KatanPro</a></div>
+  <div class="lobby-footer">一段道路，一次交换，一场新的冒险。 <a href="https://github.com/YOLOSXF/KaTan-max" target="_blank" rel="noopener noreferrer" aria-label="在 GitHub 查看 KaTan-Max 开源项目">GitHub · KaTan-Max</a></div>
 </template>

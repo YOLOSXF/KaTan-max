@@ -226,7 +226,7 @@ npm run dev:client         # Vite，/api 和 /ws 代理到 Node
 
 欢迎 Issue 和 Pull Request！
 
-- **报告问题**：请提交 [Issue](https://github.com/xhd0728/KatanPro/issues)，附上复现步骤、期望行为与实际行为；UI 问题欢迎附截图
+- **报告问题**：请提交 [Issue](https://github.com/YOLOSXF/KaTan-max/issues)，附上复现步骤、期望行为与实际行为；UI 问题欢迎附截图
 - **提交 PR**：
   1. Fork 本仓库并创建分支
   2. 本地通过 `npm test` 与 `npm run test:ui`（CI 会运行同样的检查）
@@ -239,7 +239,7 @@ npm run dev:client         # Vite，/api 和 /ws 代理到 Node
 
 ## 安全
 
-请**不要**通过公开 Issue 报告安全漏洞。请使用 GitHub 的 [私密漏洞报告](https://github.com/xhd0728/KatanPro/security/advisories/new) 提交，并附上影响范围与复现步骤；我们会在修复发布后公开致谢。
+请**不要**通过公开 Issue 报告安全漏洞。请使用 GitHub 的 [私密漏洞报告](https://github.com/YOLOSXF/KaTan-max/security/advisories/new) 提交，并附上影响范围与复现步骤；我们会在修复发布后公开致谢。
 
 ## 许可
 
