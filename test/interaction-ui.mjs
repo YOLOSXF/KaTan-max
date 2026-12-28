@@ -2235,6 +2235,9 @@ try {
     // Reopen the settlement: its entry is enabled as well (same waiting period state).
     await run("$('#resultOpenBtn').click(); 'ok'");
     await until("!$('#result').hidden && $('#resultRestart').getAttribute('aria-disabled')==='false'");
+    // Wait for the settlement's own first-open focus handoff before testing focus
+    // restoration; otherwise that scheduled rAF can run after the disconnect path.
+    await until("document.activeElement?.id==='resultSheet'");
     // A disconnect also clears the pending state (the entry becomes retryable on the same settlement).
     await run("$('#resultRestart').click(); 'ok'");
     await until("$('#resultRestart').getAttribute('aria-disabled')==='true' && window.__sent.length===2");
