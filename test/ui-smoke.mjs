@@ -291,18 +291,39 @@ try{
   // Isolated client fixtures exercise all card UI states without granting server resources.
   const snapshot=await run('JSON.stringify(S)');
   await run("me().res={wood:0,brick:0,sheep:0,wheat:0,ore:0};S.rolled=true;S.roadBuildLeft=0;S.eventPending=false;S.discardCount=0;S.robberPending=false;S.stealPending=false;render()");
-  await tapElement('#actionbar button[onclick*="city"]');
-  assert.match(await run("$('#toasts').lastElementChild.textContent"),/还缺 小麦 2 张、矿石 3 张/);
+  // T8: the action bar is Vue-owned. Unavailable actions stay focusable
+  // (aria-disabled + data-disabled-reason + title); real taps explain the
+  // availability reason exactly once and never enter placement.
+  assert.equal(await run("['#actionbar','#buildConfirm','#hint'].every(s=>$(s).hasAttribute('data-v-app'))"),true,'Vue owns the footer action bar, build confirmation and hint');
+  assert.equal(await run("!!document.querySelector('#actionbar [onclick], #buildConfirm [onclick]')"),false,'Vue action bar and confirmation bind their own events (no inline handlers)');
+  await run("$('#toasts').replaceChildren()");
+  await tapElement('#actionbar [data-build="city"]');
+  assert.deepEqual(await run("[...$('#toasts').children].map(t=>t.textContent)"),['资源不足：还缺 小麦 2 张、矿石 3 张'],'a blocked build tap shows exactly one reason toast');
   assert.equal(await run('window.katanBoard.mode'),null,'unavailable build does not enter placement');
-  // A blocked build action must not fall through when a touch confirmation is open.
-  await run("const site=S.legal.settlementSites[0];window.katanBoard.clear();window.katanBoard.toggle('settlement');window.katanBoard.choose({kind:'vert',id:site},true);renderBuildConfirm();$('#toasts').replaceChildren()");
-  // The existing touch path already vetoes aria-disabled build buttons, so
-  // exercise the click handler directly: a blocked toggle must reject even when
-  // a touch confirmation is open and must not clear that confirmation.
-  const blockedToggle = await run("(()=>{const before={mode:window.katanBoard.mode,pending:!!window.katanBoard.pending,confirm:$('#buildConfirm').hidden};togglePick('city');return {before,after:{mode:window.katanBoard.mode,pending:!!window.katanBoard.pending,confirm:$('#buildConfirm').hidden},toast:$('#toasts').lastElementChild?.textContent||null};})()");
+  // A blocked build action must not fall through when a touch confirmation is
+  // open (the blocked tap above already cancelled any previous preview). The
+  // seeded settlement preview needs a real settlement site; with none available
+  // a deterministic road preview in the road mode is the open confirmation.
+  // A real settlement site when the board state offers one; otherwise a road
+  // preview in the road mode; otherwise a deterministic same-game fixture
+  // (own turn, rolled, one legal road) so the blocked-toggle check always has
+  // an open confirmation to protect. The preview itself is the shared
+  // selection module's pending target, independent of the classic DOM writer.
+  let previewKind = await run("(()=>{window.katanBoard.clear();window.katanBoard.toggle('settlement');if(S.legal.settlementSites[0])window.katanBoard.choose({kind:'vert',id:S.legal.settlementSites[0]},true);$('#toasts').replaceChildren();return window.katanBoard.pending?window.katanBoard.mode:null})()");
+  if(!previewKind){await run("(()=>{window.katanBoard.clear();window.katanBoard.toggle('road');if(S.legal.road[0])window.katanBoard.choose({kind:'edge',id:S.legal.road[0]},true);return 1})()");previewKind=await run("window.katanBoard.pending?window.katanBoard.mode:null");}
+  if(!previewKind){
+    const edgeId=await run("(()=>{const n=structuredClone(S);n.phase='play';n.current=n.viewer;n.rolled=true;n.eventPending=false;n.discardCount=0;n.robberPending=false;n.stealPending=false;n.offer=null;n.roadBuildLeft=0;n.players[n.viewer].res={wood:0,brick:0,sheep:0,wheat:0,ore:0};n.players[n.viewer].needDiscard=false;const e=n.map.edges.find(e=>!e.owner);n.legal={road:[e.id],settlement:[],city:[],dev:false,canPlayRoad:false,settlementSites:[]};ws.onmessage({data:JSON.stringify({type:'state',state:n})});return e.id})()");
+    await pause(120);
+    previewKind=await run("(()=>{window.katanBoard.clear();window.katanBoard.toggle('road');window.katanBoard.choose({kind:'edge',id:"+JSON.stringify(edgeId)+"},true);$('#toasts').replaceChildren();return window.katanBoard.pending?window.katanBoard.mode:null})()");
+  }
+  assert.ok(previewKind, 'a touch confirmation is open for the blocked-toggle check');
+  await until("!$('#buildConfirm').hidden && !!$('#buildConfirm .primary')");
+  const blockedToggle = await run("(()=>{const before={mode:window.katanBoard.mode,pending:!!window.katanBoard.pending,confirm:$('#buildConfirm').hidden,label:$('#buildConfirm span').textContent};$('#actionbar [data-build=\"city\"]').click();return {before,after:{mode:window.katanBoard.mode,pending:!!window.katanBoard.pending,confirm:$('#buildConfirm').hidden,label:$('#buildConfirm span').textContent},toasts:[...$('#toasts').children].map(t=>t.textContent)};})()");
   assert.deepEqual(blockedToggle.after, blockedToggle.before, 'blocked build toggle is rejected even with an open confirmation');
-  assert.match(blockedToggle.toast, /还缺 小麦 2 张、矿石 3 张/);
-  await run("window.katanBoard.clear();render();renderBuildConfirm()");
+  assert.equal(blockedToggle.toasts.length, 1, 'one activation yields exactly one toast');
+  assert.match(blockedToggle.toasts[0], /还缺 小麦 2 张、矿石 3 张/);
+  await run("window.katanBoard.clear();render()");
+  await until("$('#buildConfirm').hidden && !$('#buildConfirm .primary')");
   await tapElement('#actionbar .rollbtn');
   assert.match(await run("$('#toasts').lastElementChild.textContent"),/已经掷过/);
   await run('openTrade()');await until("$('#modalCard .trade-grid')?.getClientRects().length");await tapElement('#bankConfirm');

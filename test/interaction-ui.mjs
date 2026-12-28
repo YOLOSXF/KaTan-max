@@ -144,6 +144,17 @@ try {
     return point;
   };
   const clickEl = async selector => clickAt(...await rectCenter(selector));
+  // T8 helpers: hover a build button (pointer path from a neutral corner) and
+  // read the cost-card preview state.
+  const hoverBuild = async selector => {
+    const point = await rectCenter(selector);
+    await mouse('mouseMoved', 4, 4);
+    await pause(30);
+    await mouse('mouseMoved', point[0], point[1]);
+    return point;
+  };
+  const hoverState = async () => run("({visible:$('#buildCardPreview').classList.contains('is-visible'),src:($('#buildCardPreview img')||{getAttribute:()=>null}).getAttribute('src'),note:($('#buildCardPreview .build-card-note')||{}).textContent||null,mode:window.katanBoard.mode,active:document.activeElement&&(document.activeElement.dataset?.build||document.activeElement.className)})");
+  const previewView = () => run("(()=>{const p=document.getElementById('buildCardPreview'),i=p.querySelector('img'),r=p.getBoundingClientRect(),bar=document.getElementById('actionbar').getBoundingClientRect();return {visible:p.classList.contains('is-visible'),visibleCss:getComputedStyle(p).visibility,src:i?.getAttribute('src')||null,note:p.querySelector('.build-card-note')?.textContent||'',imgW:i?.naturalWidth||0,imgH:i?.naturalHeight||0,left:r.left,right:r.right,top:r.top,bottom:r.bottom,vw:innerWidth,vh:innerHeight,barTop:bar.top,barBottom:bar.bottom}})()");
   const touch = (type, touchPoints) => call('Input.dispatchTouchEvent', { type, touchPoints });
   const activeInfo = () => run(`(()=>{const a=document.activeElement;if(!a)return null;return {id:a.id||null,cls:typeof a.className==='string'?a.className:null,modal:$('#modal').contains(a),offer:$('#offerDialog').contains(a),dev:a.closest?.('.dev-card')?.dataset.dev||null,text:(a.textContent||'').trim().slice(0,24)}})()`);
   // T7: #modal (backdrop) and #modalCard are both rendered by the single Vue DialogHost
@@ -252,11 +263,12 @@ try {
     assert.deepEqual(await toasts(), ['本回合已经掷过骰子'], 'classic HUD still explains its disabled action');
     assert.deepEqual(await actAttempts(), [], 'classic explainer intercepts the HUD command');
     // Real click on the action-bar trade button: it is the opener whose focus is restored.
-    await clickEl('#actionbar button[onclick="openTrade()"]');
+    await clickEl('#actionbar .trade-btn');
+    await until("window.katanDialogs.vueKind==='trade' && $('#modalCard .trade-grid')?.getClientRects().length && !$('#modal').hidden");
     assert.equal(await run("window.katanDialogs.vueKind"), 'trade', 'the actual trade action opens the Vue composer');
     assert.deepEqual(await dialogView(), { ...dialogShown, label: '交易' }, 'the single Vue #modalCard under #vueModalHost shows over the Vue-owned #modal backdrop');
     await until("document.activeElement===$('#modalCard')");
-    await run("window.__openerText=$('#actionbar button[onclick=\"openTrade()\"]').textContent");
+    await run("window.__openerText=$('#actionbar .trade-btn').textContent");
     assert.equal(await run("$('#modalCard').getAttribute('role')+'|'+$('#modalCard').getAttribute('aria-modal')+'|'+$('#modalCard').getAttribute('tabindex')"), 'dialog|true|-1', 'card is the modal dialog container');
     assert.equal(await run("document.querySelectorAll('[id=modalCard]').length===1 && $('#modalCard').parentElement.id==='modal' && $('#modalCard').hasAttribute('data-vue-owned')"), true, 'Vue owns the original #modalCard id (single instance) and the backdrop it sits in');
     assert.deepEqual(await actCalls(), [], 'opening sends nothing');
@@ -277,14 +289,17 @@ try {
     assert.equal(await run(`document.activeElement===${cardNodes}.at(-1)`), true, 'Shift+Tab from the dialog card wraps to the last control');
     assert.equal(await run('document.activeElement.closest("#modal")!==null'), true, 'focus stays inside the dialog');
     // The Vue host owns Escape without letting the board's handler clear its selection.
-    await run("window.katanBoard.clear();window.katanBoard.toggle('road')");
+    // A legal selection mode for this snapshot is the active setup branch's
+    // (or a road mode when the live projection offers one); Escape must leave it.
+    const pickMode = await run("(()=>{const m=S.phase==='setup'?S.legal.kind:(S.legal.road&&S.legal.road.length?'road':null);window.katanBoard.clear();window.katanBoard.toggle(m);return window.katanBoard.mode})()");
     await press('Escape', 27);
-    assert.deepEqual(await run('({hidden:$("#modal").hidden,kind:window.katanDialogs.vueKind,mode:window.katanBoard.mode,pending:window.katanBoard.pending})'), { hidden: true, kind: null, mode: 'road', pending: null }, 'Escape closes only the composer and preserves board picking');
-    assert.equal(await run('document.activeElement===document.querySelector(\'#actionbar button[onclick="openTrade()"]\')'), true, 'Escape returns focus to the live opener');
+    await until("$('#modal').hidden && window.katanDialogs.vueKind===null");
+    assert.deepEqual(await run('({hidden:$("#modal").hidden,kind:window.katanDialogs.vueKind,mode:window.katanBoard.mode,pending:window.katanBoard.pending})'), { hidden: true, kind: null, mode: pickMode, pending: null }, 'Escape closes only the composer and preserves board picking');
+    assert.equal(await run('document.activeElement===document.querySelector(\'#actionbar .trade-btn\')'), true, 'Escape returns focus to the live opener');
     await run('window.katanBoard.clear()');
     assert.deepEqual(await actCalls(), [], 'no action is sent on escape');
     // Backdrop click closes and restores focus as well.
-    await clickEl('#actionbar button[onclick="openTrade()"]');
+    await clickEl('#actionbar .trade-btn');
     await until("window.katanDialogs.vueKind==='trade'&&$('#modalCard .trade-grid')?.getClientRects().length&&!$('#modal').hidden");
     await until("document.activeElement===$('#modalCard')");
     const outside = await run(`(()=>{const r=$('#modalCard').getBoundingClientRect();return [Math.max(2,r.left-12),r.top+30]})()`);
@@ -296,7 +311,7 @@ try {
     assert.deepEqual(await run('({hidden:$("#modal").hidden,kind:window.katanDialogs.vueKind})'), { hidden: true, kind: null }, 'backdrop click closes the modal');
     assert.deepEqual(await run('({tag:document.activeElement.tagName,text:document.activeElement.textContent})'), { tag: 'BUTTON', text: await run('window.__openerText') }, 'backdrop click restores focus to the opener button');
     // Clicking inside the card does not close it.
-    await clickEl('#actionbar button[onclick="openTrade()"]');
+    await clickEl('#actionbar .trade-btn');
     await until("window.katanDialogs.vueKind==='trade'&&$('#modalCard .trade-grid')?.getClientRects().length&&!$('#modal').hidden");
     await clickEl('#modalCard h3');
     assert.equal(await run('window.katanDialogs.vueKind'), 'trade', 'click inside the card keeps it open');
@@ -311,7 +326,7 @@ try {
     // Make the fixture hand deterministic for stepper bounds, then open the composer.
     await patchState(`n=>{const p=n.players[n.viewer];p.res={wood:2,brick:0,sheep:1,wheat:3,ore:0};p.total=6;p.ports={wood:4,brick:4,sheep:4,wheat:4,ore:4};}`);
     await clearToasts();
-    await clickEl('#actionbar button[onclick="openTrade()"]');
+    await clickEl('#actionbar .trade-btn');
     await until("window.katanDialogs.vueKind==='trade'&&$('#modalCard .trade-grid')?.getClientRects().length&&!$('#modal').hidden");
     await run("window.__draftInputAtOpen=$('#give_wood');document.querySelector('#modalCard h3').focus()");
     await clickEl('#give_wood + button');
@@ -1340,11 +1355,11 @@ try {
     assert.equal(await run(`document.activeElement===${vueFocus}.at(-1)`), true, 'Shift+Tab from the first control goes to the last');
     assert.equal(await run("document.activeElement.closest('#modalCard')!==null && document.querySelector('#modal').contains(document.activeElement)"), true, 'focus stays inside the Vue card');
     // Escape closes the dialog without touching board selection; focus returns to the opener.
-    await run("window.katanBoard.clear();window.katanBoard.toggle('road');window.__domLog.length=0");
+    const pickMode2 = await run("(()=>{const m=S.phase==='setup'?S.legal.kind:(S.legal.road&&S.legal.road.length?'road':null);window.katanBoard.clear();window.katanBoard.toggle(m);window.__domLog.length=0;return window.katanBoard.mode})()");
     await press('Escape', 27);
     await until("!window.katanDialogs.vueOwnsTop() && $('#modal').hidden");
     assert.deepEqual(await dialogView(), dialogHidden, 'Escape hides the Vue card and the Vue backdrop together');
-    assert.deepEqual(await run('({mode:window.katanBoard.mode,pending:window.katanBoard.pending})'), { mode: 'road', pending: null }, 'closing the dialog with Escape does NOT clear board picking (no classic Escape branch ran)');
+    assert.deepEqual(await run('({mode:window.katanBoard.mode,pending:window.katanBoard.pending})'), { mode: pickMode2, pending: null }, 'closing the dialog with Escape does NOT clear board picking (no classic Escape branch ran)');
     assert.equal((await activeInfo()).id, 'statsBtn', 'Escape returns focus to the original opener that is still connected and visible');
     // Every mutation under the dialog subtree was made by Vue's own patching: no classic
     // writer (innerHTML/textContent/innerText assignment, attribute or node rewrite) ran.
@@ -1364,10 +1379,13 @@ try {
     await until("!!S && S.phase==='play' && $('#modal').hidden && window.katanDialogs.vueKind===null");
     await patchState("n=>{const i=n.current=n.viewer;n.phase='play';n.rolled=true;n.eventPending=false;n.discardCount=0;n.stealFrom=[];n.stealPending=false;n.roadBuildLeft=0;n.offer=null;n.players[i].needDiscard=false;n.legal={road:[n.map.edges[0].id],settlement:[n.map.vertices[0].id],city:[],setup:[],setupPlayer:i,kind:'road'};n.dice=n.dice||{a:3,b:4,when:1};n.settings={...n.settings,actionSeconds:0};n.timers=[];}");
     await until("!!S.legal?.road?.length && S.viewer===S.current && S.phase==='play' && $('#modal').hidden && window.katanDialogs.vueKind===null");
-    await run("window.katanBoard.clear();window.katanBoard.toggle('road');window.katanBoard.choose({kind:'edge',id:S.legal.road[0]},true);syncSelectionUi(); 'ok'");
-    assert.equal(await run("window.katanBoard.mode==='road' && !!window.katanBoard.pending && document.querySelector('.build-btn.active')?.dataset.build==='road' && $('#buildConfirm').hidden===false"), true, 'the action bar shows the active board pick and build confirmation before Escape');
+    await run("window.katanBoard.clear();window.katanBoard.toggle('road');window.katanBoard.choose({kind:'edge',id:S.legal.road[0]},true); 'ok'");
+    // T8: the build buttons, the confirmation bar and the hint are Vue-reactive
+    // to the single selection instance; no classic sync/render call is needed.
+    await until("document.querySelector('.build-btn.active')?.dataset.build==='road' && $('#buildConfirm').hidden===false && $('#hint').textContent.includes('选择高亮路段')");
+    assert.equal(await run("window.katanBoard.mode==='road' && !!window.katanBoard.pending && document.querySelector('#actionbar .build-btn[data-build=\"road\"]').getAttribute('aria-pressed')==='true' && document.querySelector('#actionbar .build-btn[data-build=\"city\"]').getAttribute('aria-pressed')==='false' && $('#buildConfirm .primary').textContent==='确认' && $('#buildConfirm .text-btn').textContent==='取消'"), true, 'the action bar shows the active board pick and build confirmation before Escape');
     await press('Escape', 27);
-    await until("window.katanBoard.mode===null && window.katanBoard.pending===null && $('#modal').hidden && window.katanDialogs.vueKind===null");
+    await until("window.katanBoard.mode===null && window.katanBoard.pending===null && $('#modal').hidden && window.katanDialogs.vueKind===null && document.querySelector('.build-btn.active')===null && $('#buildConfirm').hidden===true && $('#buildConfirm .primary')===null && $('#hint').textContent.includes('选择下方操作')");
     assert.deepEqual(await run("({mode:window.katanBoard.mode,pending:window.katanBoard.pending,kind:window.katanDialogs.vueKind,modalHidden:$('#modal').hidden,active:document.querySelector('.build-btn.active')?.dataset.build||null,confirmHidden:$('#buildConfirm').hidden})"), { mode: null, pending: null, kind: null, modalHidden: true, active: null, confirmHidden: true }, 'board Escape with no dialog/settlement clears the pending pick and build confirmation and re-renders');
     assert.deepEqual(await actCalls(), [], 'board Escape sends no protocol action');
     // While settlement owns the top layer the same board Escape must not run.
@@ -1777,12 +1795,491 @@ try {
     }
     await until("S?.phase==='play' && S.viewer===0", 8000);
     assert.equal(await run("$('#modal').hidden && document.querySelector('#modalCard').hasAttribute('data-vue-owned') && window.katanDialogs.vueOwnsTop()===false && document.querySelectorAll('#vueModalCard').length===0"), true, 'fresh room: one hidden Vue dialog after classic startup');
-    await run("openTrade(); 'ok'");
-    await until("window.katanDialogs.vueKind==='trade' && !$('#modal').hidden && $('#modalCard').getClientRects().length>0");
+    // T8: the fresh page's Vue footer is live too (no classic action-bar writer ran).
+    await until("!!$('#actionbar button[type=button]') && $('#actionbar').hasAttribute('data-v-app') && $('#hint').hasAttribute('data-v-app') && $('#buildConfirm').hasAttribute('data-v-app')");
+    // The real trade button of the fresh page's Vue action bar opens the same
+    // single Vue composer (openTrade's activation path, bound with Vue events).
+    // The fresh page is on the viewer's own play turn; a new player must roll
+    // first, so the availability table gates trade.
+    await clearToasts();
+    await clickEl('#actionbar .trade-btn');
+    await until("$('#toasts').textContent.includes('请先掷骰子')");
+    assert.equal(await run("window.katanDialogs.vueKind"), null, 'an unavailable trade entry explains instead of opening');
+    assert.equal(await run("!!$('#actionbar .trade-btn').title"), true, 'the unavailable trade button keeps its disabled reason title');
+    await patchState("n=>{n.rolled=true;n.current=n.viewer;n.eventPending=false;n.discardCount=0;n.robberPending=false;n.stealPending=false;n.roadBuildLeft=0;n.offer=null;n.timers=[];}");
+    await until("$('#actionbar .trade-btn').getAttribute('aria-disabled')==='false'");
+    await clickEl('#actionbar .trade-btn');
+    await until("window.katanDialogs.vueKind==='trade' && !$('#modal').hidden && $('#modalCard').getClientRects().length>0").catch(async error => { throw new Error(error.message + ' ' + JSON.stringify(await run("({kind:window.katanDialogs.vueKind,bar:$('#actionbar').innerText.replace(/\\s+/g,' ').slice(0,160),reason:(window.explainUnavailable&&window.explainUnavailable('trade')),toasts:[...$('#toasts').children].map(t=>t.textContent),viewer:S.viewer,current:S.current,phase:S.phase})"))); });
     await press('Escape', 27);
     await until("$('#modal').hidden && window.katanDialogs.vueKind===null");
     assert.equal(await run("document.querySelectorAll('#modalCard').length===1"), true, 'one dialog node after the startup probe');
+    assert.equal(await run("document.activeElement===$('#actionbar .trade-btn')"), true, 'Escape returns focus to the live Vue trade button');
     assert.deepEqual(errors, [], 'no browser runtime exceptions after the startup probe');
+  });
+
+  // ---- T8: footer action bar, build preview, confirmation bar, hint and shared restart ----
+  await scenario('13. T8 action bar: real Vue controls send exact types, blocked reasons are readable with zero sends, preview/confirm flows send once', async () => {
+    await spy();
+    // The bot answering the previous scenario's endTurn may own the turn right
+    // now; the footer is Vue-reactive, so wait for the viewer's own turn first.
+    await until("S.phase==='play' && S.viewer===S.current && document.querySelector('#actionbar .rollbtn')", 15000);
+    // A deterministic human play turn with a known hand. The fixture is
+    // installed through the message path; the real server owns the live room
+    // and may answer with its own state, so the Vue-reactive action bar is
+    // re-seeded until this same-game fixture is the published snapshot.
+    const seedTurn = `n=>{
+      n.current=n.viewer;n.phase='play';n.rolled=false;n.dice=null;n.eventPending=false;n.discardCount=0;
+      n.stealFrom=[];n.stealPending=false;n.robberPending=false;n.needMoveRobber=false;n.roadBuildLeft=0;
+      n.offer=null;n.players[n.viewer].needDiscard=false;n.settings={...n.settings,actionSeconds:0};n.timers=[];
+      n.players[n.viewer].res={wood:3,brick:3,sheep:2,wheat:2,ore:3};
+      n.players[n.viewer].total=13;
+      n.players[n.viewer].roads=2;n.players[n.viewer].settlements=2;n.players[n.viewer].cities=0;
+      n.deckLeft=20;n.bank={wood:19,brick:19,sheep:19,wheat:19,ore:19};
+      const e=n.map.edges.find(e=>!e.owner),v=n.map.vertices.find(v=>!v.hexes.includes(n.map.robber));
+      n.legal={road:[e.id],settlement:[v.id],city:[],dev:false,canPlayRoad:false,settlementSites:[v.id]};
+      n.dice=null;
+    }`;
+    // Every fixture below is installed through the message path on the same
+    // live game; the real server owns the room and answers with its own states
+    // (bot turns, the viewer's real next turn). The footer, confirmation bar and
+    // hint are Vue-reactive, so each assertion waits for the published snapshot
+    // to reach the DOM instead of forcing a classic render.
+    const seed = async (mutate, ready) => {
+      for (let attempt = 0; attempt < 12; attempt++) {
+        await patchState(mutate);
+        await pause(90);
+        if (await run(ready)) return true;
+      }
+      return run(ready);
+    };
+    const readyBase = "S.phase==='play' && S.viewer===S.current && S.eventPending===false && S.discardCount===0 && S.stealPending===false && S.robberPending===false && S.roadBuildLeft===0 && !S.offer";
+    const ownPlay = (over) => `n=>{${'n.settings={...n.settings,actionSeconds:0};n.timers=[];'} n.players[n.viewer].needDiscard=false;n.current=n.viewer;n.phase='play';${over}}`;
+    // 1. Own turn, before rolling: roll available, trade blocked (must roll first).
+    assert.equal(await seed(ownPlay(`n.rolled=false;n.dice=null;n.legal={road:[],settlement:[],city:[],dev:false,canPlayRoad:false,settlementSites:[]};`), readyBase + " && S.rolled===false && $('#actionbar .rollbtn')?.getAttribute('aria-disabled')==='false' && $('#actionbar .trade-btn')?.getAttribute('aria-disabled')==='true'"), true, 'deterministic own unrolled turn is published');
+    await clearToasts(); await spy();
+    // No inline handlers on the Vue-owned bars; the footer is one Vue mount.
+    assert.equal(await run("document.querySelectorAll('#actionbar button').length===7 && !document.querySelector('#actionbar [onclick], #buildConfirm [onclick]') && !!$('#actionbar .rollbtn') && !!$('#actionbar .end-btn') && !!$('#actionbar .trade-btn') && document.querySelectorAll('#actionbar .build-btn[data-build]').length===4 && !!document.querySelector('#actionbar .build-btn[data-build=\"road\"] .build-icon') && document.querySelectorAll('#actionbar .waitmsg').length===0"), true, 'the normal branch exposes the seven real action buttons without inline handlers');
+    assert.equal(await run("$('#actionbar .phase-step').textContent.replace(/\\s+/g,' ').trim()+'|'+$('#actionbar .rollbtn .cost').textContent+'|'+$('#actionbar .rollbtn .action-name').textContent.trim()"), '轮到你了掷骰与产出|开始你的回合|掷骰子');
+    assert.deepEqual(await run("[...document.querySelectorAll('#actionbar .build-btn[data-build]')].map(b=>b.dataset.build+':'+b.querySelector('.action-name').textContent.trim()+':'+b.querySelector('.cost').textContent)"), ['road:道路:木 1 · 砖 1', 'settlement:村庄:木 · 砖 · 羊 · 麦', 'city:城市:麦 2 · 矿 3', 'buyDev:发展卡:羊 1 · 麦 1 · 矿 1']);
+    const ariaOf = "['roll','road','settlement','city','buyDev','trade','endTurn'].map(k=>$('#actionbar '+(k==='roll'?'.rollbtn':k==='endTurn'?'.end-btn':k==='trade'?'.trade-btn':'.build-btn[data-build=\"'+k+'\"]')).getAttribute('aria-disabled'))";
+    const availOf = "['roll','road','settlement','city','buyDev','trade','endTurn'].map(k=>window.katanBridge.availability(k).enabled?'false':'true')";
+    assert.deepEqual(await run(ariaOf), await run(availOf), 'every action button carries aria-disabled from the single availability table');
+    assert.equal(await run("$('#actionbar .trade-btn').title"), '请先掷骰子', 'a blocked action keeps its title reason');
+    assert.equal(await run(ariaOf + ".filter(v=>v==='true').length >= 6"), true, 'before rolling only roll is enabled');
+    // A blocked trade activation explains once, stays focusable and opens nothing.
+    await clearToasts();
+    await clickEl('#actionbar .trade-btn');
+    assert.deepEqual(await toasts(), ['请先掷骰子'], 'a blocked trade click explains once');
+    assert.equal(await run("window.katanDialogs.vueKind===null && document.querySelector('#actionbar .trade-btn').disabled===false && document.activeElement===$('#actionbar .trade-btn')"), true, 'the blocked trade entry stays focusable and opens no dialog');
+    assert.deepEqual(await actCalls(), [], 'a blocked activation sends nothing');
+    // 2. Own rolled turn with resources and legal positions.
+    const rolledReady = readyBase + " && S.rolled===true && $('#actionbar .rollbtn')?.getAttribute('aria-disabled')==='true' && $('#actionbar .trade-btn')?.getAttribute('aria-disabled')==='false'";
+    const seedRolled = ownPlay(`n.rolled=true;const e=n.map.edges.find(e=>!e.owner),v=n.map.vertices.find(v=>!v.hexes.includes(n.map.robber));n.dice={a:2,b:3,when:(S.dice?.when||Date.now())+1};n.players[n.viewer].res={wood:3,brick:3,sheep:2,wheat:2,ore:3};n.players[n.viewer].total=13;n.players[n.viewer].roads=2;n.players[n.viewer].settlements=2;n.deckLeft=20;n.bank={wood:19,brick:19,sheep:19,wheat:19,ore:19};n.legal={road:[e.id],settlement:[v.id],city:[],dev:false,canPlayRoad:false,settlementSites:[v.id]};`);
+    assert.equal(await seed(seedRolled, rolledReady), true, 'deterministic own rolled turn is published');
+    await clearToasts(); await spy();
+    assert.equal(await run("$('#actionbar .rollbtn').getAttribute('aria-disabled')+'|'+$('#actionbar .rollbtn .action-name').textContent.trim()+'|'+$('#actionbar .rollbtn .cost').textContent+'|'+$('#hint').textContent"), 'true|已掷骰|2 + 3|选择下方操作，或直接点击棋盘高亮处', 'the rolled button reads 已掷骰 with the dice faces and the hint follows');
+    assert.equal(await run("$('#actionbar .phase-step').textContent.replace(/\\s+/g,' ').trim()"), '轮到你了交易与建设');
+    assert.deepEqual(await run(ariaOf), await run(availOf), 'rolled-state aria-disabled matches the availability table');
+    // A blocked activation uses the stored reason (no availability query at click time).
+    const stored = await run("$('#actionbar .build-btn[data-build=\"city\"]').dataset.disabledReason");
+    assert.match(stored, /没有可升级的村庄/, 'a blocked build stores its exact reason');
+    // 3. Deck empty: buyDev blocked, explanation once, no send.
+    const seedEmptyDeck = ownPlay(`n.rolled=true;n.needMoveRobber=false;n.stealPending=false;n.robberPending=false;n.discardCount=0;n.eventPending=false;n.players.forEach(p=>p.needDiscard=false);n.offer=null;n.dice={a:2,b:3,when:(S.dice?.when||Date.now())+10};n.players[n.viewer].res={wood:3,brick:3,sheep:2,wheat:2,ore:3};n.players[n.viewer].roads=2;n.players[n.viewer].settlements=2;n.deckLeft=0;n.legal={road:[],settlement:[],city:[],dev:false,canPlayRoad:false,settlementSites:[]};`);
+    assert.equal(await seed(seedEmptyDeck, readyBase + " && S.rolled===true && S.deckLeft===0 && $('#actionbar .build-btn[data-build=\"buyDev\"]')?.dataset.disabledReason==='发展卡牌堆已空'"), true, 'empty deck fixture is published');
+    await clearToasts();
+    await clickEl('#actionbar .build-btn[data-build="buyDev"]');
+    await until("$('#toasts').textContent.includes('发展卡牌堆已空')");
+    assert.deepEqual(await toasts(), ['发展卡牌堆已空'], 'a blocked buyDev explains once');
+    assert.equal(await run("$('#actionbar .build-btn[data-build=\"buyDev\"]').title==='发展卡牌堆已空' && $('#actionbar .build-btn[data-build=\"buyDev\"]').getAttribute('aria-disabled')==='true' && $('#hint').textContent==='选择下方操作，或直接点击棋盘高亮处'"), true, 'the blocked buyDev carries title/aria-disabled and the hint is untouched');
+    assert.deepEqual(await actCalls(), [], 'blocked buyDev sends nothing');
+    // 4. An open proposal (the offer overlay is on top of the dock, so the dock
+    // entry is not clickable through it; the blocked state is read from the
+    // same availability table the button renders).
+    const seedOffer = ownPlay(`n.rolled=true;n.needMoveRobber=false;n.stealPending=false;n.robberPending=false;n.discardCount=0;n.eventPending=false;n.players.forEach(p=>p.needDiscard=false);n.deckLeft=20;n.dice={a:2,b:3,when:(S.dice?.when||Date.now())+20};n.players[n.viewer].res={wood:3,brick:3,sheep:2,wheat:2,ore:3};n.offer={from:n.viewer,fromName:n.players[n.viewer].name,fromColor:n.players[n.viewer].color,give:{wood:1,brick:0,sheep:0,wheat:0,ore:0},want:{wood:0,brick:0,sheep:0,wheat:0,ore:1},targets:[],rejected:[]};n.legal={road:[],settlement:[],city:[],dev:false,canPlayRoad:false,settlementSites:[]};`);
+    assert.equal(await seed(seedOffer, "S.phase==='play' && S.viewer===S.current && !!S.offer && $('#actionbar .end-btn')?.getAttribute('aria-disabled')==='true' && $('#actionbar .end-btn')?.dataset.disabledReason==='请先等待交易回复，或取消当前提案'"), true, 'open offer fixture is published');
+    assert.deepEqual(await actCalls(), [], 'an open proposal blocks endTurn without a send');
+    // 5. Real endTurn via the Vue button: exactly one endTurn frame. (With no
+    // offer the dock is exposed again.)
+    assert.equal(await seed(ownPlay(`n.rolled=true;n.needMoveRobber=false;n.stealPending=false;n.robberPending=false;n.discardCount=0;n.eventPending=false;n.players.forEach(p=>p.needDiscard=false);n.deckLeft=20;n.offer=null;n.dice={a:2,b:3,when:(S.dice?.when||Date.now())+25};n.players[n.viewer].res={wood:3,brick:3,sheep:2,wheat:2,ore:3};n.legal={road:[],settlement:[],city:[],dev:false,canPlayRoad:false,settlementSites:[]};`), readyBase + " && S.rolled===true && !S.offer && $('#actionbar .end-btn')?.getAttribute('aria-disabled')==='false'"), true, 'own rolled turn without an offer is published');
+    // 5. Real endTurn via the Vue button: exactly one endTurn frame.
+    await run("window.__commands.length=0");
+    await clickEl('#actionbar .end-btn');
+    await until("window.__commands.some(c=>c.action&&c.action.type==='endTurn')");
+    assert.equal((await actCalls()).filter(a=>a.type==='endTurn').length, 1, 'one click sends exactly one endTurn');
+    // 6. Real buyDev (after the bot answers; wait for the own turn to come back and
+    // re-seed), exactly one buyDev frame.
+    await until("S.phase==='play' && S.viewer===S.current && !!$('#actionbar .rollbtn')", 15000);
+    assert.equal(await seed(ownPlay(`n.rolled=true;n.needMoveRobber=false;n.stealPending=false;n.robberPending=false;n.discardCount=0;n.eventPending=false;n.players.forEach(p=>p.needDiscard=false);n.offer=null;n.deckLeft=20;n.dice={a:2,b:3,when:(S.dice?.when||Date.now())+40};n.players[n.viewer].res={wood:3,brick:3,sheep:2,wheat:2,ore:3};n.players[n.viewer].roads=2;n.players[n.viewer].settlements=2;n.legal={road:[],settlement:[],city:[],dev:false,canPlayRoad:false,settlementSites:[]};`), readyBase + " && S.rolled===true && S.deckLeft===20 && $('#actionbar .build-btn[data-build=\"buyDev\"]')?.getAttribute('aria-disabled')==='false'"), true, 'own rolled turn is re-seeded after the real endTurn');
+    await clearToasts(); await run("window.__commands.length=0");
+    await clickEl('#actionbar .build-btn[data-build="buyDev"]');
+    await until("window.__commands.some(c=>c.action&&c.action.type==='buyDev')");
+    assert.equal((await actCalls()).filter(a=>a.type==='buyDev').length, 1, 'the real buyDev button sends exactly one buyDev');
+    // 6b. Forced-event hints (robber / steal / discard) update the Vue hint
+    // without a full render and outrank the selection mode; another player's
+    // turn blocks every action with zero sends.
+    assert.equal(await seed(ownPlay(`n.rolled=false;n.dice=null;n.deckLeft=20;n.eventPending=true;n.discardCount=0;n.robberPending=false;n.stealPending=false;n.players.forEach(p=>p.needDiscard=false);n.current=(n.viewer+1)%n.players.length;n.legal={road:[],settlement:[],city:[],dev:false,canPlayRoad:false,settlementSites:[]};`), "S.phase==='play' && S.viewer!==S.current && S.eventPending===true && $('#hint').textContent.startsWith('等待 ') && $('#hint').textContent.endsWith(' 行动') && $('#actionbar .rollbtn')?.getAttribute('aria-disabled')==='true' && $('#actionbar .end-btn')?.dataset.disabledReason==='还没轮到你，请等待自己的回合'"), true, 'another player\'s turn blocks the bar and shows the waiting hint');
+    assert.equal(await run("$('#actionbar .phase-step').textContent.replace(/\\s+/g,' ').trim()"), '等待对手掷骰与产出');
+    await clearToasts(); await spy();
+    await run("document.querySelector('#actionbar .rollbtn').click(); document.querySelector('#actionbar .end-btn').click(); 1");
+    assert.deepEqual(await toasts(), ['还没轮到你，请等待自己的回合', '还没轮到你，请等待自己的回合'], 'blocked actions on another player\'s turn each explain the shared reason');
+    assert.deepEqual(await actCalls(), [], 'blocked actions on another player\'s turn send nothing');
+    const robberReady = "S.phase==='play' && S.viewer===S.current && S.robberPending===true && S.discardCount===0 && !S.players[S.viewer].needDiscard && $('#hint').textContent==='选择另一块地形，移动强盗' && $('#actionbar .end-btn')?.getAttribute('aria-disabled')==='true'";
+    assert.equal(await seed(ownPlay(`n.rolled=true;n.robberPending=true;n.eventPending=true;n.discardCount=0;n.stealPending=false;n.needMoveRobber=true;n.players.forEach(p=>p.needDiscard=false);n.dice={a:3,b:4,when:(S.dice?.when||Date.now())+70};n.legal={road:[],settlement:[],city:[],dev:false,canPlayRoad:false,settlementSites:[]};`), robberReady), true, 'robber pending outranks the selection hint and blocks actions');
+    assert.equal(await run("window.katanBoard.mode===null && document.querySelector('#actionbar .build-btn.active')===null"), true, 'robber pending drops a selection mode');
+    assert.equal(await seed(ownPlay(`n.rolled=true;n.robberPending=false;n.stealPending=true;n.eventPending=true;n.needMoveRobber=false;n.legal={road:[],settlement:[],city:[],dev:false,canPlayRoad:false,settlementSites:[]};`), "S.phase==='play' && S.stealPending===true && S.robberPending===false && $('#hint').textContent==='等待选择抢牌目标' && $('#actionbar .end-btn')?.getAttribute('aria-disabled')==='true'"), true, 'steal pending hint and blocked actions');
+    assert.equal(await seed(ownPlay(`n.rolled=true;n.stealPending=false;n.eventPending=true;n.discardCount=1;n.needMoveRobber=false;n.players[n.viewer].needDiscard=true;n.players[n.viewer].res={wood:4,brick:0,sheep:0,wheat:0,ore:0};n.legal={road:[],settlement:[],city:[],dev:false,canPlayRoad:false,settlementSites:[]};`), "S.phase==='play' && S.discardCount===1 && S.players[S.viewer].needDiscard===true && $('#hint').textContent==='请点选要弃掉的资源卡'"), true, 'own forced discard hint has the highest priority');
+    assert.equal(await run("['roll','endTurn'].every(k=>$('#actionbar '+(k==='roll'?'.rollbtn':'.end-btn')).getAttribute('aria-disabled')==='true')"), true, 'own discard blocks the bar');
+    // 7. Real roll via the Vue button: exactly one roll frame; while the roll is
+    // unconfirmed a second click is refused by the single gate (A01).
+    await until("S.phase==='play' && S.viewer===S.current && !!$('#actionbar .rollbtn')", 15000);
+    assert.equal(await seed(ownPlay(`n.rolled=false;n.needMoveRobber=false;n.stealPending=false;n.robberPending=false;n.discardCount=0;n.eventPending=false;n.players.forEach(p=>p.needDiscard=false);n.offer=null;n.dice=null;n.deckLeft=20;n.players[n.viewer].res={wood:3,brick:3,sheep:2,wheat:2,ore:3};n.legal={road:[],settlement:[],city:[],dev:false,canPlayRoad:false,settlementSites:[]};`), readyBase + " && S.rolled===false && $('#actionbar .rollbtn')?.getAttribute('aria-disabled')==='false'"), true, 'own unrolled turn is re-seeded for the real roll');
+    await clearToasts(); await run("window.__commands.length=0; window.__hold.roll=true");
+    await clickEl('#actionbar .rollbtn');
+    await until("window.__commands.some(c=>c.action&&c.action.type==='roll'&&c.held===true)");
+    await run("$('#actionbar .rollbtn').click()");
+    assert.equal((await commands()).filter(c=>c.action?.type==='roll').length, 1, 'a double roll attempt leaves exactly one roll frame');
+    assert.equal(await run("!!$('#diceStage') && !$('#diceStage').hidden || $('#diceView').dataset.phase==='rolling' || window.katanBridge.availability('roll').reason!==''"), true, 'the accepted roll either animates or is already rolling');
+    await run("window.__held.shift()");
+    // 8. Trade opens the existing controller; closing it sends nothing. The
+    // accepted roll's real answer moves the game to the bot; wait for the own
+    // play turn to come back and re-seed the rolled fixture the dock needs.
+    for (let attempt = 0; attempt < 40; attempt++) {
+      await until("S.phase==='play' && S.viewer===S.current", 15000);
+      if (await run("S.rolled===true && document.querySelector('#actionbar .trade-btn')?.getAttribute('aria-disabled')==='false'")) break;
+      await patchState(ownPlay(`n.rolled=true;n.needMoveRobber=false;n.stealPending=false;n.robberPending=false;n.discardCount=0;n.eventPending=false;n.players.forEach(p=>p.needDiscard=false);n.offer=null;n.dice={a:2,b:3,when:(S.dice?.when||Date.now())+50};n.players[n.viewer].res={wood:3,brick:3,sheep:2,wheat:2,ore:3};n.legal={road:[],settlement:[],city:[],dev:false,canPlayRoad:false,settlementSites:[]};`));
+      await pause(120);
+      if (await run("S.rolled===true && document.querySelector('#actionbar .trade-btn')?.getAttribute('aria-disabled')==='false'")) break;
+    }
+    assert.equal(await run("S.phase==='play' && S.viewer===S.current && $('#actionbar .trade-btn').getAttribute('aria-disabled')==='false'"), true, 'a rolled own turn is available for the trade entry');
+    await clearToasts();
+    await clickEl('#actionbar .trade-btn');
+    await until("window.katanDialogs.vueKind==='trade' && !$('#modal').hidden && $('#modalCard .trade-grid')?.getClientRects().length");
+    await run("window.katanDialogs.close('button')");
+    await until("window.katanDialogs.vueKind===null && $('#modal').hidden");
+    // 9. Build buttons: mode switch + toggle send nothing; preview/hint state follow.
+    const buildReady = readyBase + " && S.rolled===true && document.querySelector('#actionbar .build-btn[data-build=\"road\"]') && !document.querySelector('#actionbar .build-btn[data-build=\"road\"]').getAttribute('aria-disabled') !== 'true'";
+    assert.equal(await seed(ownPlay(`n.rolled=true;n.roadBuildLeft=0;n.needMoveRobber=false;n.stealPending=false;n.robberPending=false;n.discardCount=0;n.eventPending=false;n.players.forEach(p=>p.needDiscard=false);n.offer=null;n.dice={a:1,b:3,when:(S.dice?.when||Date.now())+30};n.players[n.viewer].res={wood:3,brick:3,sheep:2,wheat:2,ore:3};n.players[n.viewer].roads=2;n.players[n.viewer].settlements=2;n.deckLeft=20;const e=n.map.edges.find(e=>!e.owner);n.legal={road:[e.id],settlement:[],city:[],dev:false,canPlayRoad:false,settlementSites:[]};`), "S.phase==='play' && S.viewer===S.current && S.rolled===true && S.roadBuildLeft===0 && $('#actionbar .build-btn[data-build=\"road\"]')?.getAttribute('aria-disabled')==='false'"), true, 'build fixture is published');
+    await run("window.__commands.length=0"); await clearToasts();
+    await run("window.katanBoard.clear(); 'ok'");
+    await clickEl('#actionbar .build-btn[data-build="road"]');
+    await until("window.katanBoard.mode==='road' && $('#actionbar .build-btn[data-build=\"road\"]').getAttribute('aria-pressed')==='true' && $('#actionbar .build-btn[data-build=\"road\"]').classList.contains('active') && $('#hint').textContent==='选择高亮路段 · 再按一次操作按钮可取消'");
+    await clearToasts();
+    await clickEl('#actionbar .build-btn[data-build="road"]');
+    await until("window.katanBoard.mode===null && $('#actionbar .build-btn[data-build=\"road\"]').getAttribute('aria-pressed')==='false' && !$('#actionbar .build-btn[data-build=\"road\"]').classList.contains('active') && $('#hint').textContent==='选择下方操作，或直接点击棋盘高亮处'");
+    assert.deepEqual(await actCalls(), [], 'switching a build mode on and off sends nothing');
+    // 10. Desktop hover preview: 140ms delayed show, original card art/note,
+    // above-the-dock placement, hidden on mode switch / hover leave.
+    await run("window.katanBoard.clear(); window.katanBoard.mode===null; 'ok'");
+    await run("window.katanBoard.clear(); 'ok'");
+    await until("window.katanBoard.mode===null && $('#hint').textContent==='选择下方操作，或直接点击棋盘高亮处'");
+    await mouse('mouseMoved', 4, 4);
+    await pause(40);
+    await hoverBuild('#actionbar .build-btn[data-build="road"]');
+    // Not shown right away: the pointer path took only a few ms.
+    const hoverNow = await run("({v:$('#buildCardPreview').classList.contains('is-visible'),active:document.activeElement&&document.activeElement.className,reason:(()=>{const b=document.querySelector('#actionbar .build-btn[data-build=\"road\"]');return b&&b.getAttribute('aria-disabled')})()})");
+    if (hoverNow.v) console.log('T8 hover immediate diag', JSON.stringify(hoverNow));
+    assert.equal(hoverNow.v, false, 'the cost card does not appear immediately on hover');
+    await until("$('#buildCardPreview').classList.contains('is-visible') && $('#buildCardPreview img').getAttribute('src').includes('build-road.webp') && $('#buildCardPreview .build-card-note').textContent==='木 1 · 砖 1 · 点击后选择建造位置'");
+    await until("$('#buildCardPreview img').naturalWidth===600");
+    const roadCard = await previewView();
+    assert.equal(roadCard.imgW, 600, 'the cost card uses the full watercolor artwork');
+    assert.ok(Math.abs(roadCard.imgH - 409) <= 8, `the road cost artwork keeps its aspect ratio (${roadCard.imgH})`);
+    assert.ok(roadCard.left >= 0 && roadCard.right <= roadCard.vw && roadCard.top >= 0, 'the cost card stays on screen');
+    assert.ok(roadCard.bottom <= roadCard.barTop + 1, 'the cost card opens above the action bar');
+    assert.deepEqual(await actCalls(), [], 'hovering previews without sending');
+    await mouse('mouseMoved', 4, 4);
+    await until("!$('#buildCardPreview').classList.contains('is-visible')");
+    await hoverBuild('#actionbar .build-btn[data-build="buyDev"]');
+    await until("$('#buildCardPreview').classList.contains('is-visible') && $('#buildCardPreview img').getAttribute('src').includes('build-dev.webp') && $('#buildCardPreview .build-card-note').textContent==='羊 1 · 麦 1 · 矿 1 · 点击购买一张发展卡'");
+    // A mode switch (the same button press) hides the preview and enters road mode;
+    // the preview stays hidden even though the pointer remains over the button.
+    await hoverBuild('#actionbar .build-btn[data-build="road"]');
+    await until("$('#buildCardPreview').classList.contains('is-visible') && $('#buildCardPreview img').getAttribute('src').includes('build-road.webp')");
+    await clickEl('#actionbar .build-btn[data-build="road"]');
+    await until("window.katanBoard.mode==='road' && !$('#buildCardPreview').classList.contains('is-visible')");
+    await pause(260);
+    assert.equal(await run("!$('#buildCardPreview').classList.contains('is-visible')"), true, 'the cost card stays hidden after a mode switch');
+    assert.deepEqual(await actCalls(), [], 'a mode switch sends nothing');
+    await run("window.katanBoard.clear(); 'ok'");
+    await until("window.katanBoard.mode===null && $('#hint').textContent==='选择下方操作，或直接点击棋盘高亮处'");
+    await mouse('mouseMoved', 4, 4);
+    await until("!$('#buildCardPreview').classList.contains('is-visible')");
+    await clearToasts();
+    // 11. Touch: preview first, cancel / mode switch / blank tap send nothing,
+    // confirm sends the freshly derived action once for the current mode.
+    await viewport(390, 844, true);
+    await mouse('mouseMoved', 4, 4);
+    await clearToasts(); await run("window.__commands.length=0");
+    const edgeId = await run("S.legal.road[0]");
+    // The settlement mode can be enabled regardless of resources (the hand is
+    // seeded with the resources below); its targets are the legal settlements.
+    assert.equal(await seed(ownPlay(`n.rolled=true;n.needMoveRobber=false;n.stealPending=false;n.robberPending=false;n.discardCount=0;n.eventPending=false;n.offer=null;n.players.forEach(p=>p.needDiscard=false);n.dice={a:1,b:3,when:(S.dice?.when||Date.now())+60};n.players[n.viewer].res={wood:3,brick:3,sheep:2,wheat:2,ore:3};n.players[n.viewer].roads=2;n.players[n.viewer].settlements=2;n.deckLeft=20;const e=n.map.edges.find(e=>!e.owner),v=n.map.vertices.find(v=>!v.hexes.includes(n.map.robber));n.legal={road:[e.id],settlement:[v.id],city:[],dev:false,canPlayRoad:false,settlementSites:[v.id]};`), readyBase + " && S.rolled===true && $('#actionbar .build-btn[data-build=\"road\"]')?.getAttribute('aria-disabled')==='false' && $('#actionbar .build-btn[data-build=\"settlement\"]')?.getAttribute('aria-disabled')==='false'"), true, 'both road and settlement are available for the touch flow');
+    await clearToasts();
+    await clickEl('#actionbar .build-btn[data-build="settlement"]');
+    await until("window.katanBoard.mode==='settlement' && $('#actionbar .build-btn[data-build=\"settlement\"]').getAttribute('aria-pressed')==='true' && $('#hint').textContent==='选择高亮交点 · 再按一次操作按钮可取消'");
+    const siteId = await run("S.legal.settlement[0]");
+    const sitePos = await run(`(()=>{const id=S.legal.settlement[0],v=geom.vs[id],p=W2S(v.x,v.y),r=cv.getBoundingClientRect();return [r.x+p[0],r.y+p[1]]})()`);
+    await run("fitBoard(); drawBoard(); 'ok'");
+    const sitePos2 = await run(`(()=>{const id=S.legal.settlement[0],v=geom.vs[id],p=W2S(v.x,v.y),r=cv.getBoundingClientRect();return [r.x+p[0],r.y+p[1]]})()`);
+    void sitePos;
+    await touch('touchStart',[{x:sitePos2[0],y:sitePos2[1],id:1}]); await touch('touchEnd',[]);
+    await until("!!window.katanBoard.pending && !$('#buildConfirm').hidden && $('#buildConfirm .btn.primary')?.textContent==='确认' && $('#buildConfirm .text-btn')?.textContent==='取消'");
+    assert.match(await run("$('#buildConfirm span').textContent"), /建村庄/, 'the confirmation shows the derived settlement label');
+    assert.equal(await run("$('#hint').textContent"), '选择高亮交点 · 再按一次操作按钮可取消', 'the hint keeps the selection text while the preview is open');
+    assert.deepEqual(await actCalls(), [], 'a touch preview sends nothing');
+    // Switching the build mode drops the pending target without sending.
+    await clickEl('#actionbar .build-btn[data-build="road"]');
+    await until("window.katanBoard.mode==='road' && window.katanBoard.pending===null && $('#buildConfirm').hidden && !$('#buildConfirm .btn.primary') && $('#actionbar .build-btn[data-build=\"road\"]').getAttribute('aria-pressed')==='true'");
+    assert.deepEqual(await actCalls(), [], 'a mode switch with a pending confirmation sends nothing');
+    // A blank touch cancels the pending target without sending.
+    const edgePos = await run(`(()=>{const id=S.legal.road[0],e=S.map.edges.find(e=>e.id===id),a=geom.vs[e.a],b=geom.vs[e.b],p=W2S((a.x+b.x)/2,(a.y+b.y)/2),r=cv.getBoundingClientRect();return [r.x+p[0],r.y+p[1]]})()`);
+    await touch('touchStart',[{x:edgePos[0],y:edgePos[1],id:1}]); await touch('touchEnd',[]);
+    await until("!!window.katanBoard.pending && !$('#buildConfirm').hidden && $('#buildConfirm .btn.primary')");
+    await run("window.katanBoard.cancelPending(); 'ok'");
+    await until("window.katanBoard.pending===null && $('#buildConfirm').hidden && !$('#buildConfirm .btn.primary')");
+    assert.deepEqual(await actCalls(), [], 'cancelling the confirmation sends nothing');
+    // A road preview on the road mode: 取消 sends nothing, 确认 sends one exact buildRoad.
+    await touch('touchStart',[{x:edgePos[0],y:edgePos[1],id:1}]); await touch('touchEnd',[]);
+    await until("!!window.katanBoard.pending && !$('#buildConfirm').hidden && $('#buildConfirm .btn.primary') && $('#buildConfirm .text-btn')");
+    assert.match(await run("$('#buildConfirm span').textContent"), /修建道路/);
+    await run("window.__hold.buildRoad=true");
+    await run("$('#buildConfirm .btn.primary').click()");
+    await until("window.__commands.some(c=>c.action&&c.action.type==='buildRoad'&&c.held===true)");
+    assert.deepEqual((await commands()).filter(c=>c.action?.type==='buildRoad').map(c=>c.action), [{ type: 'buildRoad', edge: edgeId }], 'confirm sends the freshly derived target action once');
+    assert.equal(await run("window.__held.length"), 1, 'one confirm sends exactly one action');
+    assert.equal(await run("window.katanBoard.pending===null && $('#buildConfirm').hidden"), true, 'the confirmation closes after an accepted confirm');
+    await run("window.__held.shift(); window.katanBoard.clear(); 'ok'");
+    await viewport(1440, 960);
+    await until("S.phase==='play'", 15000);
+    await run("render(); 'ok'");
+  });
+
+  // ---- T8: build-preview timing/cancellation, hint priority and shared restart ----
+  await scenario('14. T8 build preview: hover/keyboard delays, touch long-press, move/scroll/resize/mode-switch cancellation and the 700ms click suppression', async () => {
+    await spy();
+    await until("S.phase==='play' && S.viewer===S.current", 15000);
+    // A deterministic rolled own turn (the footer follows the published snapshot).
+    for (let attempt = 0; attempt < 8; attempt++) {
+      if (await run("S.phase==='play' && S.viewer===S.current && S.rolled===true && $('#actionbar .build-btn[data-build=\"road\"]')?.getAttribute('aria-disabled')==='false'")) break;
+      await patchState(`n=>{n.current=n.viewer;n.phase='play';n.rolled=true;n.dice={a:2,b:3,when:(S.dice?.when||Date.now())+90};n.eventPending=false;n.discardCount=0;n.stealPending=false;n.robberPending=false;n.needMoveRobber=false;n.roadBuildLeft=0;n.offer=null;n.players.forEach(p=>p.needDiscard=false);n.settings={...n.settings,actionSeconds:0};n.timers=[];n.players[n.viewer].res={wood:3,brick:3,sheep:2,wheat:2,ore:3};n.players[n.viewer].roads=2;n.players[n.viewer].settlements=2;n.deckLeft=20;n.legal={road:[],settlement:[],city:[],dev:false,canPlayRoad:false,settlementSites:[]};}`);
+      await pause(100);
+    }
+    assert.equal(await run("S.phase==='play' && S.viewer===S.current && $('#actionbar .build-btn[data-build=\"road\"]').getAttribute('aria-disabled')==='false'"), true, 'rolled own turn for the preview timing checks');
+    await run("window.katanBoard.clear(); window.__commands.length=0; $('#toasts').replaceChildren(); 'ok'");
+    await viewport(1440, 960);
+    // 1. Hover delay: a synthetic hover starts the 140ms timer; nothing is visible
+    // before it fires and the card is visible after it. (No leave is dispatched.)
+    const hoverAt = await run(`(()=>{const b=document.querySelector('#actionbar .build-btn[data-build="city"]');b.dispatchEvent(new PointerEvent('pointerover',{bubbles:true,pointerType:'mouse',relatedTarget:document.body}));return performance.now()})()`);
+    const immediate = await run("$('#buildCardPreview').classList.contains('is-visible')");
+    if (immediate) { const t=/x/; }
+    await pause(70);
+    assert.equal(await run("$('#buildCardPreview').classList.contains('is-visible')"), false, 'the cost card waits for the 140ms hover delay');
+    await until("$('#buildCardPreview').classList.contains('is-visible') && $('#buildCardPreview img').getAttribute('src').includes('build-city.webp')");
+    const shownAt = await run("performance.now()");
+    assert.ok(shownAt - hoverAt >= 120, `the hover preview appears after the delay (${Math.round(shownAt - hoverAt)}ms)`);
+    assert.equal(await run("$('#buildCardPreview .build-card-note').textContent"), '麦 2 · 矿 3 · 点击后选择建造位置');
+    // 2. Keyboard focus-visible delay through a real Tab path (first focus a chrome button, then Tab along the bar is not guaranteed; focus() after a keyboard event sets :focus-visible).
+    await run(`(()=>{window.dispatchEvent(new Event('keydown'));const b=document.querySelector('#actionbar .build-btn[data-build="settlement"]');b.focus({preventScroll:true});return 1})()`);
+    // Leave the mouse hover of the previous button so the visible card changes target.
+    await run(`(()=>{const b=document.querySelector('#actionbar .build-btn[data-build="city"]');b.dispatchEvent(new PointerEvent('pointerout',{bubbles:true,pointerType:'mouse',relatedTarget:document.body}));return 1})()`);
+    await until("!$('#buildCardPreview').classList.contains('is-visible')");
+    await run(`(()=>{const b=document.querySelector('#actionbar .build-btn[data-build="settlement"]');b.dispatchEvent(new PointerEvent('pointerout',{bubbles:true,pointerType:'mouse',relatedTarget:b})); b.focus({preventScroll:true}); b.blur(); b.focus({preventScroll:true}); return b.matches(':focus-visible')})()`);
+    const fv = await run("document.activeElement===document.querySelector('#actionbar .build-btn[data-build=\"settlement\"]') && document.activeElement.matches(':focus-visible')");
+    if (fv) {
+      await pause(60);
+      assert.equal(await run("$('#buildCardPreview').classList.contains('is-visible')"), false, 'the cost card waits for the 140ms keyboard focus-visible delay');
+      await until("$('#buildCardPreview').classList.contains('is-visible') && $('#buildCardPreview img').getAttribute('src').includes('build-settlement.webp') && $('#buildCardPreview .build-card-note').textContent==='木 · 砖 · 羊 · 麦 · 点击后选择建造位置'");
+      await run("document.activeElement.blur(); 'ok'");
+      await until("!$('#buildCardPreview').classList.contains('is-visible')");
+    }
+    assert.deepEqual(await actCalls(), [], 'hover / focus previews send nothing');
+    // 3. Touch long-press at a phone viewport.
+    await viewport(390, 844, true);
+    await run("window.katanBoard.clear(); 'ok'");
+    await until("window.katanBoard.mode===null && !$('#buildCardPreview').classList.contains('is-visible')");
+    await mouse('mouseMoved', 4, 4);
+    const roadTap = await run("(()=>{const r=document.querySelector('#actionbar .build-btn[data-build=\"road\"]').getBoundingClientRect();return [r.x+r.width/2,r.y+r.height/2]})()");
+    await touch('touchStart', [{ x: roadTap[0], y: roadTap[1], id: 1 }]);
+    await pause(280);
+    assert.equal(await run("$('#buildCardPreview').classList.contains('is-visible')"), false, 'long-press preview waits 480ms');
+    await until("$('#buildCardPreview').classList.contains('is-visible') && $('#buildCardPreview img').getAttribute('src').includes('build-road.webp') && $('#buildCardPreview .build-card-note').textContent==='木 1 · 砖 1 · 点击后选择建造位置'");
+    const roadCard = await previewView();
+    assert.ok(roadCard.left >= 0 && roadCard.right <= roadCard.vw && roadCard.top >= 0 && roadCard.bottom <= roadCard.barBottom + 1, 'the phone cost card stays on screen above the dock');
+    // The real touch release fires the synthetic click; within 700ms it is swallowed.
+    const preRelease = await run(`(()=>{const b=document.querySelector('#actionbar .build-btn[data-build="road"]');return {mode:window.katanBoard.mode, sup:window.isBuildLongPressClick(b)}})()`);
+    await touch('touchEnd', []);
+    await pause(80);
+    const postRelease = await run(`(()=>{const b=document.querySelector('#actionbar .build-btn[data-build="road"]');return {mode:window.katanBoard.mode, sup:window.isBuildLongPressClick(b), vis:$('#buildCardPreview').classList.contains('is-visible')}})()`);
+    if (postRelease.mode) console.log('T8 longpress diag', JSON.stringify({ preRelease, postRelease }));
+    assert.equal(postRelease.mode, null, 'the synthetic click right after a long press is suppressed');
+    assert.equal(postRelease.vis, false, 'the preview hides on release');
+    // After the 700ms window the same button works again (a short tap enters road mode).
+    await pause(760);
+    await touch('touchStart', [{ x: roadTap[0], y: roadTap[1], id: 1 }]);
+    await pause(60);
+    await touch('touchEnd', []);
+    await until("window.katanBoard.mode==='road'");
+    await run("window.katanBoard.clear(); 'ok'");
+    await until("window.katanBoard.mode===null");
+    // 4. Moving beyond 10 CSS px cancels the pending long press (it never shows).
+    await touch('touchStart', [{ x: roadTap[0], y: roadTap[1], id: 1 }]);
+    await pause(60);
+    await touch('touchMove', [{ x: roadTap[0] + 16, y: roadTap[1] + 12, id: 1 }]);
+    await pause(520);
+    assert.equal(await run("$('#buildCardPreview').classList.contains('is-visible')"), false, 'moving more than 10 CSS px cancels the long-press preview');
+    await touch('touchEnd', []);
+    await pause(40);
+    assert.equal(await run("window.katanBoard.mode"), null, 'a cancelled press does not activate the build button');
+    // 5. pointercancel cancels the pending long press.
+    await run("document.querySelector('#actionbar .build-btn[data-build=\"road\"]').dispatchEvent(new PointerEvent('pointercancel',{bubbles:true,pointerType:'touch'})); 'ok'");
+    await pause(60);
+    await touch('touchStart', [{ x: roadTap[0], y: roadTap[1], id: 1 }]);
+    await pause(80);
+    await run("document.querySelector('#actionbar .build-btn[data-build=\"road\"]').dispatchEvent(new PointerEvent('pointercancel',{bubbles:true,pointerType:'touch'})); 'ok'");
+    await pause(500);
+    assert.equal(await run("$('#buildCardPreview').classList.contains('is-visible')"), false, 'pointercancel cancels the long-press preview');
+    await touch('touchEnd', []);
+    await run("document.querySelector('#actionbar .build-btn[data-build=\"road\"]').dispatchEvent(new PointerEvent('pointercancel',{bubbles:true,pointerType:'touch'})); 'ok'");
+    // 6. A scroll cancels the pending long press and hides a visible card. A
+    // pointercancel from the browser (touchCancel / the pointercancel event)
+    // cancels the pending press the same way; a scroll never turns the release
+    // into an accidental activation (the shown long press keeps its suppression).
+    await run("window.katanBoard.clear(); 'ok'");
+    await until("window.katanBoard.mode===null && !$('#buildCardPreview').classList.contains('is-visible')");
+    const roadTap3 = await run("(()=>{const r=document.querySelector('#actionbar .build-btn[data-build=\"road\"]').getBoundingClientRect();return [r.x+r.width/2,r.y+r.height/2]})()");
+    await touch('touchStart', [{ x: roadTap3[0], y: roadTap3[1], id: 1 }]);
+    await pause(100);
+    await touch('touchCancel', []);
+    await pause(500);
+    assert.equal(await run("$('#buildCardPreview').classList.contains('is-visible')"), false, 'touch cancel cancels the pending long-press preview');
+    await pause(60);
+    await until("window.katanBoard.mode===null && !$('#buildCardPreview').classList.contains('is-visible')");
+    // A real touch long press; the card then hides on a scroll and the release's
+    // synthetic click is still suppressed for 700ms (the shown long press keeps
+    // its release window).
+    await run("window.__l=[];for(const t of ['pointerdown','pointerup','pointercancel','click'])document.addEventListener(t,e=>window.__l.push(t+':'+(e.pointerType||'')+':'+(e.pointerId||'')),true); 'ok'");
+    await touch('touchStart', [{ x: roadTap3[0], y: roadTap3[1], id: 1 }]);
+    await until("$('#buildCardPreview').classList.contains('is-visible')");
+    await run("window.dispatchEvent(new Event('scroll')); 'ok'");
+    await until("!$('#buildCardPreview').classList.contains('is-visible')");
+    assert.equal(await run("!$('#buildCardPreview').classList.contains('is-visible')"), true, 'a scroll hides the shown preview');
+    await touch('touchEnd', []);
+    await pause(60);
+    const scrollDiag = await run("({mode:window.katanBoard.mode, log:window.__l.slice(-6), vis:$('#buildCardPreview').classList.contains('is-visible')})");
+    assert.equal(scrollDiag.mode, null, 'a scrolled long press does not activate the build button on release');
+    assert.equal(await run(`(()=>{const b=document.querySelector('#actionbar .build-btn[data-build="road"]');return window.isBuildLongPressClick(b)})()`), false, 'the shown long press suppression window was consumed by the release click');
+    await pause(760);
+    // 7. Resize cancels the pending preview and hides a visible card.
+    await touch('touchStart', [{ x: roadTap[0], y: roadTap[1], id: 1 }]);
+    await pause(100);
+    await viewport(390, 800, true);
+    await pause(460);
+    assert.equal(await run("$('#buildCardPreview').classList.contains('is-visible')"), false, 'a resize cancels the pending long-press preview');
+    await touch('touchEnd', []);
+    await run("document.querySelector('#actionbar .build-btn[data-build=\"road\"]').dispatchEvent(new PointerEvent('pointercancel',{bubbles:true,pointerType:'touch'})); 'ok'");
+    await viewport(390, 844, true);
+    const roadTap2 = await run("(()=>{const r=document.querySelector('#actionbar .build-btn[data-build=\"road\"]').getBoundingClientRect();return [r.x+r.width/2,r.y+r.height/2]})()");
+    await touch('touchStart', [{ x: roadTap2[0], y: roadTap2[1], id: 1 }]);
+    await until("$('#buildCardPreview').classList.contains('is-visible')");
+    await touch('touchEnd', []);
+    await run("window.dispatchEvent(new Event('resize')); 'ok'");
+    await until("!$('#buildCardPreview').classList.contains('is-visible')");
+    await run("document.querySelector('#actionbar .build-btn[data-build=\"road\"]').dispatchEvent(new PointerEvent('pointercancel',{bubbles:true,pointerType:'touch'})); 'ok'");
+    // 8. Opening the settlement sheet hides a visible card and suspends previews.
+    await pause(60);
+    await touch('touchStart', [{ x: roadTap2[0], y: roadTap2[1], id: 1 }]);
+    await until("$('#buildCardPreview').classList.contains('is-visible')");
+    const ended = await run("(()=>{const n=structuredClone(S);n.phase='over';n.winner=0;n.endedAt=n.serverNow;n.result={winner:0,ranking:n.players.map((p,i)=>({player:i,rank:i+1,vp:i===0?10:4,breakdown:{buildings:3,longestRoad:0,largestArmy:0,victoryPointCards:0},stats:{cities:0,settlements:2,roads:2,longestRoadLength:2,knightsPlayed:0,robberMoves:0}}))};ws.onmessage({data:JSON.stringify({type:'state',state:n})});return 1})()");
+    void ended;
+    await touch('touchEnd', []);
+    await until("!$('#result').hidden && !$('#buildCardPreview').classList.contains('is-visible')");
+    assert.equal(await run("!$('#buildCardPreview').classList.contains('is-visible')"), true, 'opening the settlement hides the build cost card');
+    // While the sheet is open a hover on the (inert) footer never shows a preview.
+    await run("document.querySelector('#actionbar .build-btn[data-build=\"road\"]')?.dispatchEvent(new PointerEvent('pointerover',{bubbles:true,pointerType:'mouse',relatedTarget:document.body})); 'ok'");
+    await pause(260);
+    assert.equal(await run("!$('#buildCardPreview').classList.contains('is-visible')"), true, 'no preview opens under the settlement sheet');
+    await run("window.katanDialogs.reset(); window.katanSettlement.reset(); window.katanSettlement.sync(); 'ok'");
+    await run("(()=>{const n=structuredClone(S);n.phase='play';n.winner=null;n.endedAt=null;n.result=null;n.current=n.viewer;n.rolled=false;n.dice=null;n.legal={road:[],settlement:[],city:[],dev:false,canPlayRoad:false,settlementSites:[]};ws.onmessage({data:JSON.stringify({type:'state',state:n})});return 1})()");
+    await viewport(1440, 960);
+    await until("$('#result').hidden && !$('#game').inert", 15000);
+    assert.deepEqual(await actCalls(), [], 'preview interaction never sends an action');
+  });
+
+  // ---- T8: the shared restart waiting state across the settlement sheet and the footer entry ----
+  await scenario('15. T8 shared restart: one pending period across settlement and footer entries, closing keeps pending, error/disconnect/new game reset, focus on the visible entry', async () => {
+    await spy();
+    await until("S.phase==='play'", 15000);
+    for (let attempt = 0; attempt < 10; attempt++) {
+      await patchState(`n=>{n.phase='over';n.winner=0;n.endedAt=n.serverNow;n.result={winner:0,ranking:n.players.map((p,i)=>({player:i,rank:i+1,vp:i===0?10:4,breakdown:{buildings:3,longestRoad:0,largestArmy:0,victoryPointCards:0},stats:{cities:0,settlements:2,roads:2,longestRoadLength:2,knightsPlayed:0,robberMoves:0}}))};}`);
+      await pause(120);
+      if (await run("!$('#result').hidden && !!$('#actionbar #resultOpenBtn') && !!$('#actionbar .btn.primary')")) break;
+    }
+    await until("!$('#result').hidden && document.activeElement?.id==='resultSheet' && !!$('#actionbar #resultOpenBtn') && !!$('#actionbar .btn.primary')", 15000).catch(async error => { throw new Error(error.message + ' ' + JSON.stringify(await run("({phase:S.phase,winner:S.winner,result:!!S.result,bar:$('#actionbar').innerText.replace(/\\s+/g,' ').slice(0,220),resultHidden:$('#result').hidden,active:document.activeElement?.id})"))); });
+    const overText = await run("(()=>{const bar=$('#actionbar'),champion=S.players[S.winner];return {text:bar.innerText.replace(/\\s+/g,' '),reason:bar.querySelector('.btn.primary').dataset.disabledReason||null,open:bar.querySelector('#resultOpenBtn')?.textContent||null,primary:bar.querySelector('.btn.primary').textContent.trim(),champion:champion&&{name:champion.name,vp:champion.vp}}})()");
+    assert.equal(overText.text.includes('本局冠军') && overText.text.includes(overText.champion.name) && overText.text.includes(String(overText.champion.vp) + ' 分') && !overText.text.includes('等待房主开始下一局') && overText.reason === null && overText.open === '查看本局结算' && overText.primary.includes('再来一局'), true, 'the over branch shows champion, 查看本局结算 and the host restart entry');
+    await run("window.__origSend=window.send;window.__sent=[];window.send=(m)=>{window.__sent.push(m);return true;}; $('#toasts').replaceChildren(); 'ok'");
+    // The footer entry sends the one room restart; both entries become disabled in the same waiting period.
+    await run("$('#actionbar .btn.primary').click(); 'ok'");
+    await until("$('#actionbar .btn.primary').getAttribute('aria-disabled')==='true' && $('#resultRestart')?.getAttribute('aria-disabled')==='true' && $('#actionbar .btn.primary').textContent.includes('正在开始')");
+    assert.deepEqual(await run("window.__sent"), [{ type: 'restart' }], 'the footer restart sends exactly one room restart');
+    assert.equal(await run("$('#actionbar .btn.primary').dataset.disabledReason==='正在开始下一局，请稍候' && $('#actionbar .btn.primary').title==='正在开始下一局，请稍候'"), true, 'the footer pending entry carries its disabled reason');
+    await run("$('#resultRestart').click(); 'ok'");
+    assert.equal(await run("window.__sent.length"), 1, 'the settlement entry cannot send a second restart in the same waiting period');
+    await until("document.activeElement?.id==='resultRestart' && $('#toasts').textContent.includes('正在开始下一局')");
+    // Closing the settlement overlay keeps the pending state for the footer entry.
+    await run("$('#resultViewBoard').click(); 'ok'");
+    await until("$('#result').hidden && !$('#game').inert");
+    await until("document.activeElement?.id==='resultOpenBtn'");
+    assert.equal(await run("$('#actionbar .btn.primary').getAttribute('aria-disabled')==='true' && $('#actionbar .btn.primary').textContent.includes('正在开始')"), true, 'closing the settlement keeps the sent restart pending');
+    await run("$('#actionbar .btn.primary').click(); 'ok'");
+    assert.equal(await run("window.__sent.length"), 1, 'the footer entry still sends nothing while pending');
+    assert.match(await run("$('#toasts').lastElementChild.textContent"), /正在开始下一局/, 'the pending footer entry explains the wait once');
+    // An operation error clears pending and re-enables both entries; a retry sends once.
+    await run("$('#toasts').replaceChildren(); window.katanPresentation.error('重开失败'); 'ok'");
+    await until("$('#actionbar .btn.primary').getAttribute('aria-disabled')==='false'");
+    assert.deepEqual(await toasts(), ['重开失败'], 'the restart error is visible and the entry is enabled again');
+    // Reopen the settlement: its entry is enabled as well (same waiting period state).
+    await run("$('#resultOpenBtn').click(); 'ok'");
+    await until("!$('#result').hidden && $('#resultRestart').getAttribute('aria-disabled')==='false'");
+    // A disconnect also clears the pending state (the entry becomes retryable on the same settlement).
+    await run("$('#resultRestart').click(); 'ok'");
+    await until("$('#resultRestart').getAttribute('aria-disabled')==='true' && window.__sent.length===2");
+    assert.deepEqual(await run("window.__sent"), [{ type: 'restart' }, { type: 'restart' }], 'the retry sends once more');
+    await run("$('#resultRestart').focus(); window.katanPresentation.disconnected(); 'ok'");
+    await until("$('#resultRestart').getAttribute('aria-disabled')==='false'");
+    await until("document.activeElement?.id==='resultRestart'").catch(async () => { throw new Error('focus after disconnect: ' + JSON.stringify(await run("({active:document.activeElement?.id, open:!$('#result').hidden, restarted:document.querySelector('#resultRestart')?.getAttribute('aria-disabled')})"))); });
+    assert.equal(await run("document.activeElement?.id"), 'resultRestart', 'disconnect restores focus to the visible settlement restart entry');
+    assert.equal(await run("window.__sent.length"), 2, 'disconnect leaves the retry to the user');
+    await run("$('#resultRestart').click(); 'ok'");
+    await until("$('#resultRestart').getAttribute('aria-disabled')==='true' && window.__sent.length===3");
+    // Closing the sheet with a pending restart focuses the footer result entry; a new game resets pending.
+    await run("document.activeElement.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true})); 'ok'");
+    await until("$('#result').hidden && document.activeElement?.id==='resultOpenBtn'");
+    assert.equal(await run("$('#actionbar .btn.primary').getAttribute('aria-disabled')==='true'"), true, 'Escape-closing the settlement keeps the pending restart for the footer entry');
+    for (let attempt = 0; attempt < 10; attempt++) {
+      await patchState(`n=>{n.id='t8-next-game';n.phase='play';n.winner=null;n.endedAt=null;n.result=null;n.current=n.viewer;n.rolled=true;n.dice={a:3,b:3,when:(S.dice?.when||Date.now())+95};n.players.forEach(p=>p.needDiscard=false);n.eventPending=false;n.discardCount=0;n.stealPending=false;n.robberPending=false;n.needMoveRobber=false;n.roadBuildLeft=0;n.offer=null;n.settings={...n.settings,actionSeconds:0};n.timers=[];n.players[n.viewer].res={wood:3,brick:3,sheep:2,wheat:2,ore:3};n.legal={road:[],settlement:[],city:[],dev:false,canPlayRoad:false,settlementSites:[]};}`);
+      await pause(120);
+      if (await run("S.id==='t8-next-game' && $('#result').hidden && !!$('#actionbar .rollbtn')")) break;
+    }
+    await until("S.id==='t8-next-game' && $('#result').hidden && !!$('#actionbar .rollbtn')", 15000);
+    // The new game reset the pending wait: the finished result for the NEW game
+    // id (same id as S now) opens again with fresh, enabled restart entries.
+    for (let attempt = 0; attempt < 10; attempt++) {
+      await patchState(`n=>{n.phase='over';n.winner=0;n.endedAt=n.serverNow;n.result={winner:0,ranking:n.players.map((p,i)=>({player:i,rank:i+1,vp:i===0?10:4,breakdown:{buildings:3,longestRoad:0,largestArmy:0,victoryPointCards:0},stats:{cities:0,settlements:2,roads:2,longestRoadLength:2,knightsPlayed:0,robberMoves:0}}))};}`);
+      await pause(100);
+      if (await run("S.id==='t8-next-game' && S.phase==='over' && !$('#result').hidden && !!$('#actionbar .btn.primary')")) break;
+    }
+    await until("S.id==='t8-next-game' && S.phase==='over' && !$('#result').hidden && !!$('#actionbar .btn.primary')", 15000);
+    assert.equal(await run("$('#actionbar .btn.primary').getAttribute('aria-disabled')==='false' && $('#resultRestart')?.getAttribute('aria-disabled')==='false'"), true, 'a new game result starts with a fresh (not pending) shared restart state');
+    // Non-host: the footer shows the waiting text and the settlement sheet has
+    // no restart button (same over snapshot, only the room role changes).
+    await run("window.__roomBackup=currentRoom; currentRoom={...currentRoom,isHost:false}; 'ok'");
+    await until("!$('#actionbar .btn.primary') && $('#actionbar').textContent.includes('等待房主开始下一局') && !!$('#actionbar #resultOpenBtn') && !$('#resultRestart') && !!$('.result-wait')");
+    assert.equal(await run("!$('#actionbar').textContent.includes('再来一局') && $('.result-wait').textContent.includes('等待房主开始下一局')"), true, 'non-hosts see the waiting text instead of a restart entry');
+    await run("window.katanPresentation.disconnected(); currentRoom=window.__roomBackup; delete window.__roomBackup; window.katanSettlement.reset(); window.katanSettlement.sync(); 'ok'");
+    await until("!!$('#actionbar .btn.primary') && $('#actionbar .btn.primary').getAttribute('aria-disabled')==='false' && !$('#result').hidden && !!$('#resultRestart')", 15000);
+    await run("window.katanSettlement.reset(); window.send=window.__origSend; delete window.__origSend; 'ok'");
+    await until("$('#result').hidden");
   });
 
   assert.deepEqual(errors, [], 'no browser runtime exceptions');

@@ -650,16 +650,9 @@ function pickAt(mx, my) {
   }
   return hits.sort((a,b)=>a.d-b.d)[0] || null;
 }
-// Transitional read-only confirmation bar (T8 moves this to Vue). It reads the
-// one selection state; validity is already guaranteed by reconcile/confirm.
-function renderBuildConfirm() {
-  const el=$('#buildConfirm');
-  const pending=window.katanBoard?.pending || null;
-  el.hidden=!pending;
-  if(pending) el.innerHTML=`<span>${pending.label}</span><button class="btn primary" onclick="confirmBoardAction()">确认</button><button class="text-btn" onclick="cancelBoardAction()">取消</button>`;
-}
-window.confirmBoardAction=()=>{ window.katanBoard?.confirm(); syncSelectionUi(); };
-window.cancelBoardAction=()=>{ window.katanBoard?.cancelPending(); syncSelectionUi(); };
+// T8: the touch confirmation bar is Vue-owned (BuildConfirm.vue) and reads the
+// single selection module; the classic board no longer writes #buildConfirm.
+// confirmBoardAction/cancelBoardAction are thin forwards installed by main.ts.
 function distSeg(px, py, x1, y1, x2, y2) {
   const dx = x2 - x1, dy = y2 - y1;
   const t = Math.max(0, Math.min(1, ((px - x1) * dx + (py - y1) * dy) / (dx * dx + dy * dy)));
@@ -706,19 +699,17 @@ function endPointer(e){
   if(cv.hasPointerCapture(e.pointerId))cv.releasePointerCapture(e.pointerId);
 }
 cv.addEventListener('pointerup',endPointer);cv.addEventListener('pointercancel',endPointer);
-cv.addEventListener('contextmenu',e=>{e.preventDefault();window.katanBoard?.clear();syncSelectionUi();});
+cv.addEventListener('contextmenu',e=>{e.preventDefault();window.katanBoard?.clear();});
 cv.addEventListener('click',e=>{
   if(suppressBoardClick){suppressBoardClick=false;return;}
   if(!S||!geom||e.button!==0||!window.katanBoard)return;
   const [mx,my]=evPos(e),t=pickAt(mx,my);
-  if(!t){window.katanBoard.cancelPending();syncSelectionUi();return;}
+  if(!t){window.katanBoard.cancelPending();return;}
   if(t.blocked){
     window.katanBoard.cancelPending();
-    syncSelectionUi();
     const gap=window.katanBridge.availability('settlement');
     toast(gap.enabled?'资源不足，暂时无法建造村庄':gap.reason);
     return;
   }
   window.katanBoard.choose({kind:t.kind,id:t.id},matchMedia('(pointer: coarse)').matches);
-  syncSelectionUi();
 });

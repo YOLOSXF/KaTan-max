@@ -26,15 +26,7 @@ const ICON_PATHS = {
 };
 function icon(type) { return `<svg class="icon" viewBox="0 0 24 24" aria-hidden="true">${ICON_PATHS[type] || ICON_PATHS.cards}</svg>`; }
 // 底部建设选项的水彩成本卡：icon 用于按钮，card 用于悬停/长按预览。
-const BUILD_ART = {
-  road: { icon:'/assets/ui/build-road-icon.webp', card:'/assets/ui/build-road.webp', alt:'道路建造成本：木材 1、砖块 1' },
-  settlement: { icon:'/assets/ui/build-settlement-icon.webp', card:'/assets/ui/build-settlement.webp', alt:'村庄建造成本：木材 1、砖块 1、羊毛 1、小麦 1' },
-  city: { icon:'/assets/ui/build-city-icon.webp', card:'/assets/ui/build-city.webp', alt:'城市建造成本：小麦 2、矿石 3' },
-  buyDev: { icon:'/assets/ui/build-dev-icon.webp', card:'/assets/ui/build-dev.webp', alt:'发展卡建造成本：羊毛 1、小麦 1、矿石 1' },
-};
-const buildIcon = mode => `<img class="build-icon" src="${BUILD_ART[mode]?.icon || ''}" alt="" width="22" height="22" draggable="false">`;
 let lastDiceStamp = null;
-let buildPreviewTimer = 0, buildPreviewFor = null, buildPress = null, buildLongPress = null;
 const DICE_MIN_ROLL_MS = 700, DICE_REMOTE_ROLL_MS = 650, DICE_SETTLE_MS = 480,
   DICE_RESULT_HOLD_MS = 350, DICE_RETURN_MS = 320, DICE_WAIT_TIMEOUT_MS = 8000,
   DICE_FACE_INTERVAL_MS = 80;
@@ -54,16 +46,10 @@ function toast(msg, ok) {
   $('#toasts').appendChild(d);
   setTimeout(() => d.remove(), 3400);
 }
-function unavailable(reason = '') {
-  return `aria-disabled="${!!reason}"${reason ? ` data-disabled-reason="${esc(reason)}" title="${esc(reason)}"` : ''}`;
-}
-function setUnavailable(button, reason = '') {
-  button.disabled = false;
-  button.setAttribute('aria-disabled', String(!!reason));
-  button.dataset.disabledReason = reason;
-  button.title = reason;
-}
-// Keep unavailable actions focusable and explain them on mouse, touch or keyboard activation.
+// Keep unavailable actions focusable and explain them on mouse, touch or
+// keyboard activation. The lobbies and the Vue dialog cards explain their own
+// controls; the remaining classic scope (board zoom tools, hand entries and the
+// footer fallback) still shares this capture handler.
 document.addEventListener('click', e => {
   if (e.target.closest('#lobby, [role="dialog"][data-vue-owned]')) return;
   const button = e.target.closest('[aria-disabled="true"][data-disabled-reason]');
@@ -138,21 +124,10 @@ function act(a) {
   if (typeof window.submitGameAction !== 'function') return false;
   return window.submitGameAction(a) === true;
 }
-const BAR_ACTIONS = {
-  roll: 'roll', buildRoad: 'road', buildSettlement: 'settlement', buildCity: 'city',
-  road: 'road', settlement: 'settlement', city: 'city',
-  buyDev: 'buyDev', bankTrade: 'trade', offerTrade: 'trade', endTurn: 'endTurn',
-};
-// Explain blocked action-bar activations before entering the selection flow.
-// One activation yields one toast: the document capture listener also invokes
-// explainUnavailable, and stopImmediatePropagation prevents a second toast.
-window.explainUnavailable = (action) => {
-  const key = BAR_ACTIONS[action];
-  const result = key ? availabilityOf(key) : { enabled: true, reason: '' };
-  if (result.enabled) return '';
-  toast(result.reason);
-  return result.reason;
-};
+// explainUnavailable/togglePick/confirmBoardAction/cancelBoardAction are
+// transitional compatibility forwards installed by main.ts (they share the
+// single availability table and the one board selection instance the Vue
+// components read); this classic script no longer owns them.
 // Classic game-layer hooks consumed by the typed gate's session adapter: it
 // notifies an accepted roll, and beforeSnapshot consumes the armed motion once.
 window.katanActions = {
@@ -186,7 +161,10 @@ function render() {
   const spectating = !me();
   if ($('#game').classList.contains('spectating') !== spectating) needResizeFit = true;
   $('#game').classList.toggle('spectating', spectating);
-  renderActionBar(); window.katanSettlement.sync(); drawBoard(); renderHint(); renderBuildConfirm();
+  // The footer action bar, the touch confirmation bar and the board hint are
+  // Vue-owned since T8 (they subscribe to the shared snapshot / selection
+  // state); render() no longer writes them.
+  window.katanSettlement.sync(); drawBoard();
 }
 
 function activePlayer() { return S.phase === 'setup' ? S.legal?.setupPlayer ?? S.current : S.current; }
@@ -610,193 +588,16 @@ function launchNextProductionTokens(fx) {
   if (!fx.queue.length && fx.active === 0) finishProductionMotion(fx);
 }
 
-function renderActionBar() {
-  hideBuildPreview();
-  const bar = $('#actionbar'), m = me();
-  if (S.phase === 'over') {
-    const winner = S.players[S.winner];
-    const host = !!currentRoom?.isHost;
-    bar.innerHTML = `<span class="waitmsg">本局冠军 <b style="color:${esc(playerColor(winner.color))}">${esc(winner.name)}</b> · ${winner.vp} 分</span>
-      ${window.katanSettlement.hasFinalResult() ? '<button class="btn" id="resultOpenBtn" type="button" onclick="openResultScreen()">查看本局结算</button>' : ''}
-      ${host ? '<button class="btn primary" type="button" onclick="send({type:\'restart\'})">再来一局 →</button>' : '<span class="waitmsg">等待房主开始下一局</span>'}`;
-    return;
-  }
-  if (S.phase === 'setup') {
-    bar.innerHTML = `<span class="waitmsg">${activePlayer() === S.viewer ? (S.legal.kind === 'settlement' ? '选择高亮交点，安放你的村庄' : '选择相连的高亮道路，开启你的路网') : `等待 ${esc(S.players[activePlayer()].name)} 完成摆放`}<div class="wait-secondary">先放村庄，再放道路 · 正序与倒序各一轮</div></span>`;
-    return;
-  }
-  if (!m) {
-    bar.innerHTML = `<span class="waitmsg">正在观战 · ${currentRoom?.mode === 'ai-only' ? 'AI 会自动掷骰、交易与建造' : '等待各位开拓者行动'}<div class="wait-secondary">可查看玩家、骰子统计与岛上动态</div></span>`;
-    return;
-  }
-  const myTurn = !!m && S.viewer === S.current && !S.eventPending;
-  const free = S.roadBuildLeft || 0;
-  const reason = (action) => { const result = availabilityOf(action); return result.enabled ? '' : result.reason; };
-  const activeMode = boardMode();
-  const build = (mode,label,cost) => `<button class="btn abtn build-btn ${activeMode===mode?'active':''}" data-build="${mode}" ${unavailable(reason(mode))} onclick="togglePick('${mode}')" aria-pressed="${activeMode===mode}"><span class="action-name">${buildIcon(mode)}${label}</span><span class="cost">${cost}</span></button>`;
-  bar.innerHTML = `<span class="phase-step">${myTurn ? '轮到你了' : '等待对手'}<br>${S.rolled ? '交易与建设' : '掷骰与产出'}</span>
-    <button class="btn primary abtn rollbtn" ${unavailable(reason('roll'))} onclick="act({type:'roll'})"><span class="action-name">${icon('dice')}${S.rolled ? '已掷骰' : '掷骰子'}</span><span class="cost">${S.rolled && S.dice ? S.dice.a + ' + ' + S.dice.b : '开始你的回合'}</span></button>
-    ${build('road','道路',free ? '剩余 ' + free + ' 段免费' : '木 1 · 砖 1')}
-    ${build('settlement','村庄','木 · 砖 · 羊 · 麦')}
-    ${build('city','城市','麦 2 · 矿 3')}
-    <button class="btn abtn build-btn" data-build="buyDev" ${unavailable(reason('buyDev'))} onclick="act({type:'buyDev'})"><span class="action-name">${buildIcon('buyDev')}发展卡</span><span class="cost">羊 1 · 麦 1 · 矿 1</span></button>
-    <button class="btn abtn" ${unavailable(reason('trade'))} onclick="openTrade()"><span class="action-name">${icon('trade')}交易</span><span class="cost">玩家 / 银行</span></button>
-    <button class="btn abtn end-btn" ${unavailable(reason('endTurn'))} onclick="act({type:'endTurn'})"><span class="action-name">结束回合 ${icon('end')}</span><span class="cost">交给下一位</span></button>`;
-}
-// Selection changes only touch the board, the read-only confirmation bar, the
-// hint and build-button pressed state; no full page/sidebar/log render runs.
-function syncSelectionUi() {
-  if (!S) return;
-  drawBoard();
-  renderHint();
-  renderBuildConfirm();
-  const activeMode = boardMode();
-  for (const button of document.querySelectorAll('#actionbar .build-btn[data-build]')) {
-    const active = button.dataset.build === activeMode;
-    button.classList.toggle('active', active);
-    button.setAttribute('aria-pressed', String(active));
-  }
-}
-window.togglePick = (mode) => {
-  if (window.explainUnavailable(mode)) return;
-  window.katanBoard?.toggle(mode);
-  syncSelectionUi();
-};
+/* T8: the footer action bar is Vue-owned (ActionBar.vue) and reads the shared
+   snapshot, the single availability table and the board selection instance. */
 window.act = act; window.send = send;
 
-/* ---------- 建设成本卡预览 ---------- */
-function buildPreviewEl() { return $('#buildCardPreview'); }
-function placeBuildPreview(btn) {
-  const preview = buildPreviewEl();
-  if (!preview || buildPreviewFor !== btn) return;
-  const r = btn.getBoundingClientRect(), w = preview.offsetWidth, h = preview.offsetHeight;
-  const margin = 10;
-  const left = Math.max(margin, Math.min(innerWidth - w - margin, r.left + r.width / 2 - w / 2));
-  const bar = btn.closest('#actionbar');
-  const anchorTop = bar ? Math.min(r.top, bar.getBoundingClientRect().top) : r.top;
-  let top = anchorTop - h - 12;
-  if (top < margin) top = Math.min(innerHeight - h - margin, r.bottom + 12);
-  preview.style.left = `${Math.round(left)}px`;
-  preview.style.top = `${Math.round(Math.max(margin, top))}px`;
-}
-function showBuildPreview(btn) {
-  if (buildPreviewTimer) { clearTimeout(buildPreviewTimer); buildPreviewTimer = 0; }
-  const preview = buildPreviewEl(), art = btn && BUILD_ART[btn.dataset.build];
-  if (!preview || !art) return;
-  const img = preview.querySelector('img');
-  if (img.getAttribute('src') !== art.card) {
-    img.src = art.card;
-    img.alt = art.alt;
-  }
-  const cost = btn.querySelector('.cost')?.textContent?.trim() || '';
-  const hint = btn.dataset.build === 'buyDev' ? '点击购买一张发展卡' : '点击后选择建造位置';
-  preview.querySelector('.build-card-note').textContent = cost ? `${cost} · ${hint}` : hint;
-  preview.classList.add('is-visible');
-  buildPreviewFor = btn;
-  placeBuildPreview(btn);
-  requestAnimationFrame(() => placeBuildPreview(btn));
-  img.onload = () => placeBuildPreview(btn);
-}
-function hideBuildPreview() {
-  if (buildPreviewTimer) { clearTimeout(buildPreviewTimer); buildPreviewTimer = 0; }
-  buildPreviewFor = null;
-  buildPreviewEl()?.classList.remove('is-visible');
-}
-function queueBuildPreview(btn) {
-  if (buildPreviewFor === btn) return;
-  if (buildPreviewTimer) clearTimeout(buildPreviewTimer);
-  buildPreviewTimer = setTimeout(() => {
-    buildPreviewTimer = 0;
-    if (btn.isConnected) showBuildPreview(btn);
-  }, 140);
-}
-(() => {
-  const bar = $('#actionbar');
-  if (!bar) return;
-  for (const art of Object.values(BUILD_ART)) { const img = new Image(); img.src = art.card; }
-  bar.addEventListener('pointerover', e => {
-    // A mouse pointer event is already an explicit hover intent. Do not also
-    // depend on the primary-pointer media query: hybrid/touch-first devices
-    // (and emulation that has switched back to desktop) can report hover:none
-    // even while a real mouse is attached.
-    if (e.pointerType !== 'mouse') return;
-    const btn = e.target.closest?.('.build-btn');
-    if (!btn || btn.contains(e.relatedTarget)) return;
-    queueBuildPreview(btn);
-  });
-  bar.addEventListener('pointerout', e => {
-    const btn = e.target.closest?.('.build-btn');
-    if (!btn || btn.contains(e.relatedTarget)) return;
-    if (buildPreviewTimer) { clearTimeout(buildPreviewTimer); buildPreviewTimer = 0; }
-    if (buildPreviewFor === btn) hideBuildPreview();
-  });
-  bar.addEventListener('focusin', e => {
-    const btn = e.target.closest?.('.build-btn');
-    if (btn && btn.matches(':focus-visible')) queueBuildPreview(btn);
-  });
-  bar.addEventListener('focusout', e => {
-    const btn = e.target.closest?.('.build-btn');
-    if (btn && buildPreviewFor === btn) hideBuildPreview();
-  });
-  document.addEventListener('pointerdown', e => {
-    const btn = e.target.closest?.('.build-btn');
-    if (buildPreviewFor && e.pointerType !== 'mouse') hideBuildPreview();
-    if (!btn || e.pointerType === 'mouse') return;
-    if (buildPress) { clearTimeout(buildPress.timer); buildPress = null; }
-    const press = { btn, x: e.clientX, y: e.clientY, timer: 0, fired: false };
-    press.timer = setTimeout(() => {
-      if (buildPress !== press || !btn.isConnected) return;
-      press.fired = true;
-      showBuildPreview(btn);
-      if (navigator.vibrate) { try { navigator.vibrate(8); } catch {} }
-    }, 480);
-    buildPress = press;
-  }, { passive: true });
-  document.addEventListener('pointermove', e => {
-    if (buildPress && Math.hypot(e.clientX - buildPress.x, e.clientY - buildPress.y) > 10) {
-      clearTimeout(buildPress.timer); buildPress = null;
-    }
-  }, { passive: true });
-  document.addEventListener('pointerup', () => {
-    if (!buildPress) return;
-    clearTimeout(buildPress.timer);
-    const press = buildPress; buildPress = null;
-    if (!press.fired) return;
-    buildLongPress = press;
-    setTimeout(() => { if (buildLongPress === press) buildLongPress = null; }, 700);
-  }, { passive: true });
-  document.addEventListener('pointercancel', () => {
-    if (buildPress) { clearTimeout(buildPress.timer); buildPress = null; }
-  }, { passive: true });
-  document.addEventListener('click', e => {
-    if (!buildLongPress) return;
-    const press = buildLongPress; buildLongPress = null;
-    if (e.target.closest?.('.build-btn') === press.btn) {
-      e.preventDefault(); e.stopImmediatePropagation();
-    }
-  }, true);
-  document.addEventListener('contextmenu', e => { if (e.target.closest?.('.build-btn')) e.preventDefault(); });
-  document.addEventListener('keydown', e => { if (e.key === 'Escape') hideBuildPreview(); });
-  window.addEventListener('resize', hideBuildPreview);
-})();
+/* T8: the build cost-card preview (delays, long-press, cancellation and the
+   same-button 700ms click suppression) and the board hint text are Vue-owned
+   (ActionBar/BuildPreview/GameHint). The classic Escape handler below stays as
+   the board-level bubble fallback that clears a pending pick when no dialog or
+   settlement consumed the key. */
 
-function renderHint() {
-  const h = $('#hint');
-  if (S.phase === 'setup') h.textContent = activePlayer() === S.viewer ? (S.legal.kind === 'settlement' ? '选择一个交点 · 村庄之间至少隔一条边' : '选择与新村庄相连的一条路') : `等待 ${S.players[activePlayer()].name} 摆放`;
-  else if (me()?.needDiscard) h.textContent = '请点选要弃掉的资源卡';
-  else if (S.discardCount) {
-    const waiting=S.players.filter(p=>p.needDiscard);
-    h.textContent=waiting.length<=2 ? `等待 ${waiting.map(p=>p.name).join('、')} 弃牌` : `等待 ${waiting.length} 位玩家弃牌`;
-  }
-  else if (S.robberPending) h.textContent = S.viewer === S.current ? '选择另一块地形，移动强盗' : '等待对手移动强盗';
-  else if (S.stealPending) h.textContent = '等待选择抢牌目标';
-  else if (S.roadBuildLeft) h.textContent = S.viewer === S.current ? `筑路工 · 还可免费修建 ${S.roadBuildLeft} 段道路` : '对手正在修建免费道路';
-  else if (boardMode()) h.textContent = `${{road:'选择高亮路段',settlement:'选择高亮交点',city:'选择你的村庄'}[boardMode()]} · 再按一次操作按钮可取消`;
-  else if (S.phase === 'over') h.textContent = '本局已结束';
-  else if (S.viewer === S.current) h.textContent = S.rolled ? '选择下方操作，或直接点击棋盘高亮处' : '掷骰开始回合，也可以先打出发展卡';
-  else h.textContent = `等待 ${S.players[S.current].name} 行动`;
-  if(S.phase==='setup' && activePlayer()===S.viewer && S.map.hexes.length>37 && innerWidth<=620) h.textContent+=' · 可双指放大';
-}
 // The classic page owns no modal keyboard handling any more (dialog Tab/Escape/
 // focus belong to DialogHost, settlement's keys to settlement, the offer overlay
 // to TradeOfferDialog). One keyboard behaviour stays with the classic board: with
@@ -808,7 +609,6 @@ document.addEventListener('keydown', e => {
   if (window.katanDialogs?.vueKind || window.katanDialogs?.state?.settlementOpen) return;
   if (window.katanBoard?.pending == null && window.katanBoard?.mode == null) return;
   window.katanBoard?.clear();
-  syncSelectionUi();
 });
 
 /* ---------- 弹窗（仅薄转发） ---------- */
