@@ -132,7 +132,7 @@ try{
     const phase=await run('S.phase');if(phase==='play')break;
     const pos=await run(`S.legal.setupPlayer===S.viewer?(()=>{const id=S.legal.setup[0],v=S.legal.kind==='settlement'?geom.vs[id]:(()=>{const e=S.map.edges.find(e=>e.id===id),a=geom.vs[e.a],b=geom.vs[e.b];return{x:(a.x+b.x)/2,y:(a.y+b.y)/2}})(),p=W2S(v.x,v.y),r=cv.getBoundingClientRect();return [r.x+p[0],r.y+p[1]]})():null`);
     if(pos){
-      await tap(...pos);assert.ok(await run('pendingBuild'),'touch opens placement confirmation');
+      await tap(...pos);assert.ok(await run('window.katanBoard.pending'),'touch opens placement confirmation');
       await tapElement('#buildConfirm .primary');canvasClicks++;
     }
     await pause(160);
@@ -228,7 +228,7 @@ try{
   await until("$('#diceView').dataset.phase==='settling'",10000);
   assert.equal(await run("$('#diceStageCard .dice-total').textContent.trim()"),'6');
   await until("$('#diceView').dataset.phase==='idle'",15000);
-  await run(`S=JSON.parse(${JSON.stringify(rolledSnapshot)});render()`);
+  await run(`S=JSON.parse(${JSON.stringify(rolledSnapshot)});window.katanBoard.reconcile(null,S);render()`);
   assert.equal(await run("$('#diceView .dice-total').textContent.trim()"),String(rolled.a+rolled.b));
   if(await run('S.needMoveRobber')){
     await run("act({type:'moveRobber',hex:S.map.hexes.find(h=>h.id!==S.map.robber).id})");await pause(180);
@@ -262,7 +262,7 @@ try{
   const nextGameState=await run(`(()=>{const n=structuredClone(S);n.id='ui-smoke-next-game';n.dice=null;n.rolled=false;return JSON.stringify(n)})()`);
   await run(`ws.onmessage({data:JSON.stringify({type:'state',state:${nextGameState}})})`);
   assert.equal(await run("$('#diceStage').hidden"),true,'new game cancels a running dice animation');
-  await run(`S=JSON.parse(${JSON.stringify(savedDiceState)});render()`);
+  await run(`S=JSON.parse(${JSON.stringify(savedDiceState)});window.katanBoard.reconcile(null,S);render()`);
   // The enlarged card must stay inside a narrow phone viewport.
   await run('startDiceMotion({local:true})');
   await viewport(320,568,true);
@@ -293,23 +293,23 @@ try{
   await run("me().res={wood:0,brick:0,sheep:0,wheat:0,ore:0};S.rolled=true;S.roadBuildLeft=0;S.eventPending=false;S.discardCount=0;S.robberPending=false;S.stealPending=false;render()");
   await tapElement('#actionbar button[onclick*="city"]');
   assert.match(await run("$('#toasts').lastElementChild.textContent"),/还缺 小麦 2 张、矿石 3 张/);
-  assert.equal(await run('pickMode'),null,'unavailable build does not enter placement');
+  assert.equal(await run('window.katanBoard.mode'),null,'unavailable build does not enter placement');
   // A blocked build action must not fall through when a touch confirmation is open.
-  await run("const site=S.legal.settlementSites[0];pickMode='settlement';pendingBuild={action:{type:'buildSettlement',vertex:site},label:'建村庄',target:{kind:'vert',id:site}};renderBuildConfirm();$('#toasts').replaceChildren()");
+  await run("const site=S.legal.settlementSites[0];window.katanBoard.clear();window.katanBoard.toggle('settlement');window.katanBoard.choose({kind:'vert',id:site},true);renderBuildConfirm();$('#toasts').replaceChildren()");
   // The existing touch path already vetoes aria-disabled build buttons, so
   // exercise the click handler directly: a blocked toggle must reject even when
   // a touch confirmation is open and must not clear that confirmation.
-  const blockedToggle = await run("(()=>{const before={pickMode,pending:!!pendingBuild,confirm:$('#buildConfirm').hidden};togglePick('city');return {before,after:{pickMode,pending:!!pendingBuild,confirm:$('#buildConfirm').hidden},toast:$('#toasts').lastElementChild?.textContent||null};})()");
+  const blockedToggle = await run("(()=>{const before={mode:window.katanBoard.mode,pending:!!window.katanBoard.pending,confirm:$('#buildConfirm').hidden};togglePick('city');return {before,after:{mode:window.katanBoard.mode,pending:!!window.katanBoard.pending,confirm:$('#buildConfirm').hidden},toast:$('#toasts').lastElementChild?.textContent||null};})()");
   assert.deepEqual(blockedToggle.after, blockedToggle.before, 'blocked build toggle is rejected even with an open confirmation');
   assert.match(blockedToggle.toast, /还缺 小麦 2 张、矿石 3 张/);
-  await run("pendingBuild=null;pickMode=null;render();renderBuildConfirm()");
+  await run("window.katanBoard.clear();render();renderBuildConfirm()");
   await tapElement('#actionbar .rollbtn');
   assert.match(await run("$('#toasts').lastElementChild.textContent"),/已经掷过/);
   await run('openTrade()');await until("$('#modalCard .trade-grid')?.getClientRects().length");await tapElement('#bankConfirm');
   assert.match(await run("$('#toasts').lastElementChild.textContent"),/资源不足/);
   assert.equal(await run('window.katanDialogs.vueKind'),'trade','unavailable bank action keeps the dialog open');
   await tapElement('#offerConfirm');assert.match(await run("$('#toasts').lastElementChild.textContent"),/选择要给出/);
-  await run(`closeModal();S=JSON.parse(${JSON.stringify(snapshot)});render()`);
+  await run(`closeModal();S=JSON.parse(${JSON.stringify(snapshot)});window.katanBoard.reconcile(null,S);render()`);
   // 木砖够修路、羊麦不足时点击村庄路口：不能吸附到相邻道路并自动修路，应提示资源不足。
   const guardGame=createGame({mapSize:'small',targetVP:10,startBonus:'none',playerNames:['海岸旅人','地图对手']});
   while(guardGame.phase==='setup'){
@@ -336,11 +336,11 @@ try{
   guardPlayer.res={wood:1,brick:1,sheep:0,wheat:0,ore:0};
   const guardState=serialize(guardGame,guardPlayer.id),guardSite=guardState.legal.settlementSites[0];
   assert.ok(guardSite&&guardState.legal.road.length>0,'fixture has a settlement site and affordable roads');
-  await run(`S=${JSON.stringify(guardState)};pickMode=null;pendingBuild=null;render();fitBoard();drawBoard();$('#toasts').replaceChildren()`);
+  await run(`S=${JSON.stringify(guardState)};window.katanBoard.reconcile(null,S);window.katanBoard.clear();render();fitBoard();drawBoard();$('#toasts').replaceChildren()`);
   const guardPos=await run(`(()=>{const v=geom.vs[${JSON.stringify(guardSite)}];const [x,y]=W2S(v.x,v.y);const r=cv.getBoundingClientRect();return [r.x+x,r.y+y]})()`);
   await tap(...guardPos);
   assert.match(await run("$('#toasts').lastElementChild.textContent"),/资源不足：还缺 羊毛 1 张、小麦 1 张/);
-  assert.equal(await run('pendingBuild'),null,'blocked settlement tap does not queue a build');
+  assert.equal(await run('window.katanBoard.pending'),null,'blocked settlement tap does not queue a build');
   assert.equal(await run('S.players[0].roads'),guardState.players[0].roads,'blocked settlement tap does not auto-build a road');
   // 移动端长按建设按钮查看成本卡，不触发选点；短按仍能进入建设。
   const buildTap=await run("(()=>{const r=document.querySelector('#actionbar .build-btn[data-build=\"road\"]').getBoundingClientRect();return [r.x+r.width/2,r.y+r.height/2]})()");
@@ -348,10 +348,10 @@ try{
   assert.equal(await run("$('#buildCardPreview').classList.contains('is-visible')"),true,'long press shows the build cost card on touch');
   assert.match(await run("$('#buildCardPreview img').getAttribute('src')"),/build-road\.webp/);
   await touch('touchEnd',[]);await pause(140);
-  assert.equal(await run('pickMode'),null,'long press release does not enter placement');
+  assert.equal(await run('window.katanBoard.mode'),null,'long press release does not enter placement');
   await touch('touchStart',[{x:buildTap[0],y:buildTap[1],id:1}]);await touch('touchEnd',[]);await pause(140);
-  assert.equal(await run('pickMode'),'road','short tap still selects the build action');
-  await run(`S=JSON.parse(${JSON.stringify(snapshot)});render()`);
+  assert.equal(await run('window.katanBoard.mode'),'road','short tap still selects the build action');
+  await run(`S=JSON.parse(${JSON.stringify(snapshot)});window.katanBoard.reconcile(null,S);render()`);
   await run("$('#toasts').replaceChildren();S={...S,cards:{knight:1,road:1,year:1,mono:1,fresh:['mono']},players:S.players.map((p,i)=>i===S.viewer?{...p,dev:{...p.dev,vp:1}}:p)}");
   await until("$('#handTray .hand-dev')?.getClientRects().length>0");
   await run("$('#handTray .hand-dev').click()");
@@ -415,7 +415,7 @@ try{
   await until("window.katanDialogs.vueKind==='discard' && $('#discCards')?.children.length===9");
   for(let i=1;i<=4;i++)await tapElement(`.resource-card:nth-child(${i})`);
   assert.equal(await run("document.querySelectorAll('.resource-card.selected').length"),4);assert.equal(await run("$('#discOk').getAttribute('aria-disabled')"),'false');await screenshot('discard-mobile');
-  await run(`closeModal();S=JSON.parse(${JSON.stringify(setupSnapshot)});render()`);
+  await run(`closeModal();S=JSON.parse(${JSON.stringify(setupSnapshot)});window.katanBoard.reconcile(null,S);render()`);
   await run('fitBoard();drawBoard()');
   const center=await run('(()=>{const r=cv.getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2,wx:(r.width/2-view.ox)/view.scale,wy:(r.height/2-view.oy)/view.scale,scale:view.scale}})()');
   await touch('touchStart',[{x:center.x-40,y:center.y,id:1},{x:center.x+40,y:center.y,id:2}]);
@@ -424,19 +424,19 @@ try{
   assert.ok(await run('view.scale')>center.scale*1.5,'two-finger pinch zooms board');
   const anchor=await run(`W2S(${center.wx},${center.wy})`),rect=await run('(()=>{const r=cv.getBoundingClientRect();return{x:r.x,y:r.y}})()');
   assert.ok(Math.abs(anchor[0]+rect.x-center.x-20)<3&&Math.abs(anchor[1]+rect.y-center.y-30)<3,'pinch follows moving finger midpoint');
-  assert.equal(await run('pendingBuild'),null,'pinch cannot place pieces');
+  assert.equal(await run('window.katanBoard.pending'),null,'pinch cannot place pieces');
   const panBefore=await run('({x:view.ox,y:view.oy})');
   await touch('touchStart',[{x:center.x,y:center.y,id:1}]);
   await touch('touchMove',[{x:center.x+35,y:center.y+25,id:1}]);
   await touch('touchEnd',[]);await pause(60);
   const panAfter=await run('({x:view.ox,y:view.oy})');
   assert.ok(Math.abs(panAfter.x-panBefore.x-35)<3&&Math.abs(panAfter.y-panBefore.y-25)<3,'one-finger drag pans zoomed board');
-  assert.equal(await run('pendingBuild'),null,'drag cannot place pieces');
+  assert.equal(await run('window.katanBoard.pending'),null,'drag cannot place pieces');
   await tapElement('#zoomFit');
   const touchTarget=await run("(()=>{const v=geom.vs[S.legal.setup[0]],p=W2S(v.x,v.y),r=cv.getBoundingClientRect();return [p[0]+r.x,p[1]+r.y]})()");
-  await tap(...touchTarget);assert.ok(await run('pendingBuild'),'mobile tap after pinch previews placement');
-  await screenshot('placement-mobile');await run('cancelBoardAction()');assert.equal(await run('pendingBuild'),null);
-  await run(`closeModal();S=JSON.parse(${JSON.stringify(snapshot)});render()`);
+  await tap(...touchTarget);assert.ok(await run('window.katanBoard.pending'),'mobile tap after pinch previews placement');
+  await screenshot('placement-mobile');await run("$('#buildConfirm .text-btn').click()");assert.equal(await run('window.katanBoard.pending'),null);
+  await run(`closeModal();S=JSON.parse(${JSON.stringify(snapshot)});window.katanBoard.reconcile(null,S);render()`);
   for(const width of [320,768]){await viewport(width,844,true);assert.equal(await run('document.documentElement.scrollWidth<=innerWidth'),true,`no horizontal page overflow at ${width}`);await screenshot('game-'+width);}
   for(const width of [320,390,768]) {
     await viewport(width,844,true);
@@ -494,7 +494,7 @@ try{
     const game=createGame({mapSize,targetVP:10,startBonus:'none',playerNames:['海岸旅人','地图对手']});
     const state=serialize(game,game.players[0].id);if(mapSize==='small')smallHighlightState=state;
     assert.equal(state.map.hexes.length,count);assert.equal(state.map.ports.length,ports);
-    await run(`S=${JSON.stringify(state)};pickMode=null;pendingBuild=null;render()`);
+    await run(`S=${JSON.stringify(state)};window.katanBoard.reconcile(null,S);window.katanBoard.clear();render()`);
     for(const [width,height,name] of [[1440,960,'desktop'],[390,844,'mobile'],[320,568,'mobile-320']]) {
       await viewport(width,height,width<600);await run('fitBoard();drawBoard()');
       assert.equal(await run(`(()=>{const l=boardLayer?.canvas;if(!l||!l.width)return false;const g=l.getContext('2d'),padX=boardLayer.padX,padY=boardLayer.padY,kx=l.width/boardLayer.cw,ky=l.height/boardLayer.ch;return S.map.hexes.every(h=>{const [x,y]=W2S(h.x,h.y);return g.getImageData(Math.round((x+padX)*kx),Math.round((y+padY)*ky),1,1).data[3]===255})})()`),true,`${mapSize} board layer covers every tile center in ${name}`);
@@ -505,9 +505,9 @@ try{
     }
   }
   await viewport(1440,960);
-  await run(`S=${JSON.stringify(smallHighlightState)};S.phase='play';S.dice={a:3,b:4,when:Date.now()};S.rolled=true;S.needMoveRobber=true;S.current=S.viewer;render()`);
+  await run(`S=${JSON.stringify(smallHighlightState)};S.phase='play';S.dice={a:3,b:4,when:Date.now()};S.rolled=true;S.needMoveRobber=true;S.current=S.viewer;window.katanBoard.reconcile(null,S);render()`);
   await screenshot('terrain-highlights');
-  await run(`S=${JSON.stringify(smallHighlightState)};S.phase='play';S.dice={a:2,b:3,when:Date.now()};S.rolled=true;S.current=S.viewer;S.legal=null;S.needMoveRobber=false;S.eventPending=false;render()`);
+  await run(`S=${JSON.stringify(smallHighlightState)};S.phase='play';S.dice={a:2,b:3,when:Date.now()};S.rolled=true;S.current=S.viewer;S.legal=null;S.needMoveRobber=false;S.eventPending=false;window.katanBoard.reconcile(null,S);render()`);
   await screenshot('terrain-dice-highlight');
   // 掷骰产出：资源先从来源地块放大，再按玩家飞向手牌、玩家卡或移动端收益条。
   await viewport(1440,960);
@@ -621,7 +621,7 @@ try{
   await viewport(1280,720);
   // T2/H05: statistics open through the real header control (no direct hidden writes).
   const crowdedState=serialize(crowded,crowded.players[0].id);
-  await run(`S=${JSON.stringify(crowdedState)};render()`);
+  await run(`S=${JSON.stringify(crowdedState)};window.katanBoard.reconcile(null,S);render()`);
   await run("$('#statsBtn').click()");
   await until("!$('#diceStats').hidden && document.querySelectorAll('#diceStats .srow').length===11");
   // Scroll against the eight-seat layout after Vue has patched the roster.
@@ -675,7 +675,7 @@ try{
   const bankFixture=structuredClone(crowdedState);
   bankFixture.bank={wood:0,brick:29,sheep:3,wheat:12,ore:0};
   bankFixture.longest={holder:null,len:0,name:null};bankFixture.army={holder:null,count:0,name:null};
-  await run(`S=${JSON.stringify(bankFixture)};render()`);
+  await run(`S=${JSON.stringify(bankFixture)};window.katanBoard.reconcile(null,S);render()`);
   await until("document.querySelectorAll('#bankBar>span').length===5");
   // Vue owns the migrated regions: re-rendering the classic page must not rebuild them.
   await run("window.__t2BankImg=document.querySelector('#bankBar>span img');window.__t2Badge=document.querySelector('#badgeBar .achievement');window.__t2Goal=$('#gameGoal');render()");
@@ -689,7 +689,7 @@ try{
   const badgeFixture=structuredClone(bankFixture);
   badgeFixture.longest={holder:1,len:7,name:bankFixture.players[1].name};
   badgeFixture.army={holder:0,count:3,name:bankFixture.players[0].name};
-  await run(`S=${JSON.stringify(badgeFixture)};render()`);
+  await run(`S=${JSON.stringify(badgeFixture)};window.katanBoard.reconcile(null,S);render()`);
   await until(`$('#badgeBar').textContent.includes(${JSON.stringify(bankFixture.players[1].name+' · 7 段')})`);
   assert.match(await run("$('#badgeBar').textContent"),/最长道路 · \+2/);
   assert.match(await run("$('#badgeBar').textContent"),/最大骑士团 · \+2/);
@@ -701,13 +701,13 @@ try{
   assert.equal(await run("[...document.querySelectorAll('#bankBar>span img')].slice(1).every(i=>i.getAttribute('src').includes('/assets/resources/'))"),true,'other bank icons keep their watercolor art');
   // Missing bank uses the 29-card default without touching actual zeros elsewhere.
   const noBank=structuredClone(badgeFixture);delete noBank.bank;
-  await run(`S=${JSON.stringify(noBank)};render()`);
+  await run(`S=${JSON.stringify(noBank)};window.katanBoard.reconcile(null,S);render()`);
   await until("[...document.querySelectorAll('#bankBar>span')].every(s=>s.textContent.trim()==='29')");
-  await run(`S=${JSON.stringify(badgeFixture)};render()`);
+  await run(`S=${JSON.stringify(badgeFixture)};window.katanBoard.reconcile(null,S);render()`);
   await until("document.querySelector('#bankBar>span').textContent.trim()==='0'");
   // H05: empty tally has no invalid numbers; {6:1,7:2,8:1} gives 25/50/25 with total 4.
   const emptyTally=structuredClone(badgeFixture);emptyTally.tally={};
-  await run(`S=${JSON.stringify(emptyTally)};render()`);
+  await run(`S=${JSON.stringify(emptyTally)};window.katanBoard.reconcile(null,S);render()`);
   await run("$('#statsBtn').click()");
   await until("!$('#diceStats').hidden && document.querySelectorAll('#diceStats .srow').length===11");
   await run("window.__t2Row=$('#diceStats .srow');render()");
@@ -717,7 +717,7 @@ try{
   assert.equal(await run("[...document.querySelectorAll('#diceStats .smark')].every(m=>parseFloat(m.style.left)>0)"),true,'theoretical marks exist with an empty tally');
   const marksEmpty=await run("[...document.querySelectorAll('#diceStats .smark')].map(m=>m.style.left)");
   const distTally=structuredClone(emptyTally);distTally.tally={6:1,7:2,8:1};
-  await run(`S=${JSON.stringify(distTally)};render()`);
+  await run(`S=${JSON.stringify(distTally)};window.katanBoard.reconcile(null,S);render()`);
   await until("$('#diceStats').textContent.includes('共 4 次')");
   const diceRows=await run("[...document.querySelectorAll('#diceStats .srow')].map(r=>({label:r.firstElementChild.textContent,pct:r.lastElementChild.textContent,fill:r.querySelector('.sfill').style.width}))");
   assert.equal(diceRows.length,11);
@@ -729,7 +729,7 @@ try{
   // Closing keeps receiving state; reopening reads the latest without a manual redraw.
   await run("$('#statsBtn').click()");await until("$('#diceStats').hidden");
   const moreTally=structuredClone(distTally);moreTally.tally={7:4};
-  await run(`S=${JSON.stringify(moreTally)};render()`);
+  await run(`S=${JSON.stringify(moreTally)};window.katanBoard.reconcile(null,S);render()`);
   await run("$('#statsBtn').click()");
   await until("$('#diceStats').textContent.includes('共 4 次') && [...document.querySelectorAll('#diceStats .srow')][5].lastElementChild.textContent==='100.0%'");
   assert.equal(await run("[...document.querySelectorAll('#diceStats .srow')][5].querySelector('.sfill').style.width"),'100%','bar width caps at 100%');
@@ -923,7 +923,7 @@ try{
   await until("!$('#game').classList.contains('info-open')");
   await viewport(1440,960);
   assert.deepEqual(consoleProblems.filter(t=>/duplicate|key/i.test(t)),[],'no duplicate-key or key warnings during the log window tests');
-  await run(`S=${JSON.stringify(crowdedState)};render()`);
+  await run(`S=${JSON.stringify(crowdedState)};window.katanBoard.reconcile(null,S);render()`);
   await call('Page.navigate',{url:origin+'/?ui-smoke=ai-only'});
   await until("location.search==='?ui-smoke=ai-only' && document.readyState==='complete' && typeof $==='function' && !!document.querySelector('[name=createMode]')");
   await run("document.querySelector('[name=createMode][value=\"ai-only\"]').checked=true;$('#createBtn').click()");
