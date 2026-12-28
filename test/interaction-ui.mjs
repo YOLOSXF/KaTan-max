@@ -277,11 +277,11 @@ try {
     assert.equal(await run(`document.activeElement===${cardNodes}.at(-1)`), true, 'Shift+Tab from the dialog card wraps to the last control');
     assert.equal(await run('document.activeElement.closest("#modal")!==null'), true, 'focus stays inside the dialog');
     // The Vue host owns Escape without letting the board's handler clear its selection.
-    await run("pickMode='road';pendingBuild=null");
+    await run("window.katanBoard.clear();window.katanBoard.toggle('road')");
     await press('Escape', 27);
-    assert.deepEqual(await run('({hidden:$("#modal").hidden,kind:window.katanDialogs.vueKind,pickMode,pendingBuild})'), { hidden: true, kind: null, pickMode: 'road', pendingBuild: null }, 'Escape closes only the composer and preserves board picking');
+    assert.deepEqual(await run('({hidden:$("#modal").hidden,kind:window.katanDialogs.vueKind,mode:window.katanBoard.mode,pending:window.katanBoard.pending})'), { hidden: true, kind: null, mode: 'road', pending: null }, 'Escape closes only the composer and preserves board picking');
     assert.equal(await run('document.activeElement===document.querySelector(\'#actionbar button[onclick="openTrade()"]\')'), true, 'Escape returns focus to the live opener');
-    await run('pickMode=null');
+    await run('window.katanBoard.clear()');
     assert.deepEqual(await actCalls(), [], 'no action is sent on escape');
     // Backdrop click closes and restores focus as well.
     await clickEl('#actionbar button[onclick="openTrade()"]');
@@ -893,9 +893,9 @@ try {
       n.legal.road=n.map.edges.filter(e=>!e.owner&&(ends.has(e.a)||ends.has(e.b))).map(e=>e.id);
     }`);
     await until("$('#hint').textContent.includes('还可免费修建 2 段道路')");
-    assert.equal(await run('pickMode'), 'road', 'the authoritative snapshot continues into existing free-road picking');
+    assert.equal(await run('window.katanBoard.mode'), 'road', 'the authoritative snapshot continues into existing free-road picking');
     await patchState("n=>{n.roadBuildLeft=0;n.devPlayed=false;}");
-    await run("pickMode=null;render()");
+    await run("window.katanBoard.clear();render()");
 
     await openOwnCards();
     await clickEl(playButton('mono'));
@@ -1293,7 +1293,7 @@ try {
     // snapshot republication and selection-mode toggles (count stays one).
     await patchState("n=>{n.current=n.viewer;n.players[n.viewer].ports={wood:4,brick:4,sheep:4,wheat:4,ore:4};n.offer=null;n.settings={...n.settings,actionSeconds:60};n.timers=[{actor:n.viewer,kind:'turn',deadline:n.serverNow+40000}];}");
     await until("!$('#turnTimer').hidden && $('#turnTimer .timer-label').textContent==='你的回合'");
-    assert.equal(await run("(()=>{const before=document.querySelector('#turnTimer');const banner=$('#turnBanner');before.__t8Same=true;window.katanBridge.notifySnapshot();window.katanBridge.notifySnapshot();togglePick('road');togglePick('road');const after=document.querySelector('#turnTimer');return document.querySelectorAll('#turnTimer').length===1 && after===before && after.__t8Same===true && banner.contains(after) && after.hasAttribute('data-vue-owned')})()"), true, 'snapshot updates and selection toggles keep the exact same single #turnTimer node');
+    assert.equal(await run("(()=>{const before=document.querySelector('#turnTimer');const banner=$('#turnBanner');before.__t8Same=true;window.katanBridge.notifySnapshot();window.katanBridge.notifySnapshot();window.katanBoard.toggle('road');window.katanBoard.toggle('road');const after=document.querySelector('#turnTimer');return document.querySelectorAll('#turnTimer').length===1 && after===before && after.__t8Same===true && banner.contains(after) && after.hasAttribute('data-vue-owned')})()"), true, 'snapshot updates and selection toggles keep the exact same single #turnTimer node');
     await patchState("n=>{n.timers=[{actor:n.viewer,kind:'turn',deadline:n.serverNow+39000}];}");
     await until("$('#turnTimer .timer-value').textContent==='00:39'||$('#turnTimer .timer-value').textContent==='00:38'");
     assert.equal(await run("(()=>{const t=document.querySelector('#turnTimer');return document.querySelectorAll('#turnTimer').length===1 && t.__t8Same===true})()"), true, 'a further same-game snapshot keeps the same #turnTimer node');
@@ -1340,11 +1340,11 @@ try {
     assert.equal(await run(`document.activeElement===${vueFocus}.at(-1)`), true, 'Shift+Tab from the first control goes to the last');
     assert.equal(await run("document.activeElement.closest('#modalCard')!==null && document.querySelector('#modal').contains(document.activeElement)"), true, 'focus stays inside the Vue card');
     // Escape closes the dialog without touching board selection; focus returns to the opener.
-    await run("pickMode='road'; pendingBuild=null; window.__domLog.length=0");
+    await run("window.katanBoard.clear();window.katanBoard.toggle('road');window.__domLog.length=0");
     await press('Escape', 27);
     await until("!window.katanDialogs.vueOwnsTop() && $('#modal').hidden");
     assert.deepEqual(await dialogView(), dialogHidden, 'Escape hides the Vue card and the Vue backdrop together');
-    assert.deepEqual(await run('({pickMode,pendingBuild})'), { pickMode: 'road', pendingBuild: null }, 'closing the dialog with Escape does NOT clear board picking (no classic Escape branch ran)');
+    assert.deepEqual(await run('({mode:window.katanBoard.mode,pending:window.katanBoard.pending})'), { mode: 'road', pending: null }, 'closing the dialog with Escape does NOT clear board picking (no classic Escape branch ran)');
     assert.equal((await activeInfo()).id, 'statsBtn', 'Escape returns focus to the original opener that is still connected and visible');
     // Every mutation under the dialog subtree was made by Vue's own patching: no classic
     // writer (innerHTML/textContent/innerText assignment, attribute or node rewrite) ran.
@@ -1354,9 +1354,9 @@ try {
     assert.deepEqual(await topState(), { open: [], settlement: false });
     // T7: with NO dialog and NO settlement on top, Escape still cancels pending board
     // picking and build confirmation and re-renders (the classic board's own Escape).
-    // Classic scripts share one global lexical scope: pendingBuild and pickMode are both
-    // part of the board's pending-pick state cleared by the board's own Escape. (A fresh
-    // same-game snapshot is published as a human turn first so render() keeps the pick.)
+    // The board selection module owns mode and pending; the board's own Escape
+    // clears both through the bridge. (A fresh same-game snapshot is published as
+    // a human turn first so selection stays valid.)
     await run("window.katanDialogs.reset(); 'ok'");
     // render() drops a pick that is not legal in the current snapshot. Build a tiny
     // legal projection from the live one: own turn, rolled, no pending event, one legal
@@ -1364,21 +1364,21 @@ try {
     await until("!!S && S.phase==='play' && $('#modal').hidden && window.katanDialogs.vueKind===null");
     await patchState("n=>{const i=n.current=n.viewer;n.phase='play';n.rolled=true;n.eventPending=false;n.discardCount=0;n.stealFrom=[];n.stealPending=false;n.roadBuildLeft=0;n.offer=null;n.players[i].needDiscard=false;n.legal={road:[n.map.edges[0].id],settlement:[n.map.vertices[0].id],city:[],setup:[],setupPlayer:i,kind:'road'};n.dice=n.dice||{a:3,b:4,when:1};n.settings={...n.settings,actionSeconds:0};n.timers=[];}");
     await until("!!S.legal?.road?.length && S.viewer===S.current && S.phase==='play' && $('#modal').hidden && window.katanDialogs.vueKind===null");
-    await run("pickMode='road'; pendingBuild={action:{type:'placeRoad'},label:'修建道路',target:{id:S.legal.road[0],kind:'edge'}}; render(); renderBuildConfirm(); 'ok'");
-    assert.equal(await run("pickMode==='road' && !!pendingBuild && document.querySelector('.build-btn.active')?.dataset.build==='road' && $('#buildConfirm').hidden===false"), true, 'the action bar shows the active board pick and build confirmation before Escape');
+    await run("window.katanBoard.clear();window.katanBoard.toggle('road');window.katanBoard.choose({kind:'edge',id:S.legal.road[0]},true);syncSelectionUi(); 'ok'");
+    assert.equal(await run("window.katanBoard.mode==='road' && !!window.katanBoard.pending && document.querySelector('.build-btn.active')?.dataset.build==='road' && $('#buildConfirm').hidden===false"), true, 'the action bar shows the active board pick and build confirmation before Escape');
     await press('Escape', 27);
-    await until("pickMode===null && pendingBuild===null && $('#modal').hidden && window.katanDialogs.vueKind===null");
-    assert.deepEqual(await run("({pickMode,pendingBuild,kind:window.katanDialogs.vueKind,modalHidden:$('#modal').hidden,active:document.querySelector('.build-btn.active')?.dataset.build||null,confirmHidden:$('#buildConfirm').hidden})"), { pickMode: null, pendingBuild: null, kind: null, modalHidden: true, active: null, confirmHidden: true }, 'board Escape with no dialog/settlement clears the pending pick and build confirmation and re-renders');
+    await until("window.katanBoard.mode===null && window.katanBoard.pending===null && $('#modal').hidden && window.katanDialogs.vueKind===null");
+    assert.deepEqual(await run("({mode:window.katanBoard.mode,pending:window.katanBoard.pending,kind:window.katanDialogs.vueKind,modalHidden:$('#modal').hidden,active:document.querySelector('.build-btn.active')?.dataset.build||null,confirmHidden:$('#buildConfirm').hidden})"), { mode: null, pending: null, kind: null, modalHidden: true, active: null, confirmHidden: true }, 'board Escape with no dialog/settlement clears the pending pick and build confirmation and re-renders');
     assert.deepEqual(await actCalls(), [], 'board Escape sends no protocol action');
     // While settlement owns the top layer the same board Escape must not run.
-    await run("window.katanDialogs.reset(); pickMode='road'; pendingBuild={action:{type:'placeRoad'},label:'修建道路',target:{id:'e0',kind:'edge'}}; window.katanDialogs.dismissForSettlement(); 'ok'");
+    await run("window.katanDialogs.reset();window.katanBoard.clear();window.katanBoard.toggle('road');window.katanBoard.choose({kind:'edge',id:S.legal.road[0]},true);window.katanDialogs.dismissForSettlement(); 'ok'");
     await run("window.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true}))");
-    assert.deepEqual(await run("({pickMode,pending:!!pendingBuild})"), { pickMode: 'road', pending: true }, 'Escape while settlement owns the top layer does not clear classic board state');
-    await run("window.katanDialogs.settlementClosed(); pickMode=null; pendingBuild=null; render(); 'ok'");
+    assert.deepEqual(await run("({mode:window.katanBoard.mode,pending:!!window.katanBoard.pending})"), { mode: 'road', pending: true }, 'Escape while settlement owns the top layer does not clear board state');
+    await run("window.katanDialogs.settlementClosed();window.katanBoard.clear(); render(); 'ok'");
     await run("render(); 'ok'");
     // A hidden opener falls back to a visible operation entry (the opener is still
     // connected but no longer rendered; normal Vue state restores it afterwards).
-    await run("pickMode=null; render(); window.__domLog.length=0");
+    await run("window.katanBoard.clear(); render(); window.__domLog.length=0");
     await run("$('#statsBtn').focus(); window.katanDialogs.open('help'); 'ok'");
     await expectCard('help', '玩法说明', 'statsBtn');
     await run("$('#statsBtn').hidden=true");
@@ -1391,13 +1391,13 @@ try {
     await clickEl('#helpBtn');
     await expectCard('help', '玩法说明', 'helpBtn');
     assert.equal(await run("$('#modalCard').querySelectorAll('.help-grid > div').length"), 6, 'help content is the migrated Vue markup');
-    await run("pickMode='city'");
+    await run("window.katanBoard.toggle('road')");
     await clickEl('#modalCard button');
     await until("!window.katanDialogs.vueOwnsTop() && $('#modal').hidden");
     assert.equal((await activeInfo()).id, 'helpBtn', 'the close button of the Vue card hides it and returns focus to the opener');
-    assert.equal(await run('pickMode'), 'city', 'the close button also leaves board picking intact');
+    assert.equal(await run('window.katanBoard.mode'), 'road', 'the close button also leaves board picking intact');
     // Backdrop closes; clicking inside does not.
-    await run("pickMode=null; render()");
+    await run("window.katanBoard.clear(); render()");
     await run("$('#helpBtn').focus()");
     await run("window.katanDialogs.open('help'); 'ok'");
     await openVueDialog('玩法说明');
@@ -1405,13 +1405,13 @@ try {
     assert.equal((await dialogView()).shown, true, 'a click inside the Vue card keeps it open');
     assert.equal(await run("document.elementFromPoint(...(()=>{const r=$('#modalCard').getBoundingClientRect();return [Math.max(2,r.left-12), r.top+20]})()).id"), 'modal', 'outside point hits the Vue backdrop #modal');
     const outVue = await run(`(()=>{const r=$('#modalCard').getBoundingClientRect();return [Math.max(2,r.left-12), r.top+20]})()`);
-    await run("pickMode='settlement'");
+    await run("window.katanBoard.toggle('road')");
     await clickAt(...outVue);
     await until("!window.katanDialogs.vueOwnsTop() && $('#modal').hidden");
     assert.deepEqual(await dialogView(), dialogHidden, 'backdrop click hides the Vue card and its backdrop');
     assert.equal(await run("document.activeElement.id"), 'helpBtn', 'backdrop close returns focus to the opener');
-    assert.equal(await run('pickMode'), 'settlement', 'backdrop close leaves board picking intact');
-    await run("pickMode=null; render()");
+    assert.equal(await run('window.katanBoard.mode'), 'road', 'backdrop close leaves board picking intact');
+    await run("window.katanBoard.clear(); render()");
     // A synthetic click dispatched on an inner node must not be mistaken for a backdrop click.
     await run("$('#helpBtn').click(); 'ok'");
     await openVueDialog('玩法说明');

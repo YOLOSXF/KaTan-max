@@ -405,20 +405,9 @@ $('#zoomFit').onclick = () => { if (S) { fitBoard(); drawBoard(); } };
 cv.addEventListener('wheel', e => { e.preventDefault(); zoomBoard(e.deltaY < 0 ? 1.18 : 1 / 1.18); }, { passive: false });
 
 function targets() {
-  if (!S) return { verts: new Set(), edges: new Set(), hexes: new Set() };
-  const t = { verts: new Set(), edges: new Set(), hexes: new Set() };
-  if (S.phase === 'setup' && S.legal?.setupPlayer === S.viewer) {
-    if (S.legal.kind === 'settlement') S.legal.setup.forEach(v => t.verts.add(v));
-    else S.legal.setup.forEach(e => t.edges.add(e));
-  } else if (S.needMoveRobber && S.viewer === S.current) {
-    S.map.hexes.forEach(h => { if (h.id !== S.map.robber) t.hexes.add(h.id); });
-  } else if (S.viewer === S.current && !S.eventPending && (S.rolled || S.roadBuildLeft)) {
-    const L = S.legal || {};
-    if (!pickMode || pickMode === 'road') L.road?.forEach(e => t.edges.add(e));
-    if (!S.roadBuildLeft && (!pickMode || pickMode === 'settlement')) L.settlement?.forEach(v => t.verts.add(v));
-    if (!S.roadBuildLeft && (!pickMode || pickMode === 'city')) L.city?.forEach(v => t.verts.add(v));
-  }
-  return t;
+  const empty = { verts: new Set(), edges: new Set(), hexes: new Set() };
+  if (!S || !window.katanBoard) return empty;
+  return window.katanBoard.targets(S, window.katanBoard.mode);
 }
 
 function drawBoard() {
@@ -549,8 +538,9 @@ function drawBoard() {
     ctx.beginPath(); ctx.arc(x, y, Math.max(5, s * 0.1), 0, 7);
     ctx.fillStyle = `rgba(65,126,76,${0.6 + 0.4 * pulse})`; ctx.fill();
   }
-  if (hoverTarget || pendingBuild?.target) {
-    const t=pendingBuild?.target || hoverTarget;
+  const pendingTarget = window.katanBoard?.pending?.target || null;
+  if (hoverTarget || pendingTarget) {
+    const t=pendingTarget || hoverTarget;
     const point=t.kind==='vert'?geom.vs[t.id]:t.kind==='hex'?S.map.hexes.find(h=>h.id===t.id):(()=>{const e=S.map.edges.find(e=>e.id===t.id),a=geom.vs[e.a],b=geom.vs[e.b];return {x:(a.x+b.x)/2,y:(a.y+b.y)/2};})();
     const [x,y]=W2S(point.x,point.y);
     ctx.beginPath(); ctx.arc(x, y, Math.max(8, s * 0.16), 0, 7);
@@ -623,10 +613,8 @@ function evPos(e) { const r = cv.getBoundingClientRect(); return [e.clientX - r.
 // 资源不足时，村庄不会出现在 legal.settlement 里，但路口本身仍是可点击的建造意图：
 // 点击这些位置应提示资源缺口，绝不能因为距离相邻道路更近就改建成道路。
 function blockedSettlementTargets() {
-  if (!S || S.phase !== 'play' || S.viewer !== S.current || !S.rolled || S.eventPending || S.roadBuildLeft) return new Set();
-  if (pickMode && pickMode !== 'settlement') return new Set();
-  const legal = new Set(S.legal?.settlement || []);
-  return new Set((S.legal?.settlementSites || []).filter(id => !legal.has(id)));
+  if (!S || !window.katanBoard) return new Set();
+  return window.katanBoard.blockedSettlementTargets(S, window.katanBoard.mode);
 }
 function pickAt(mx, my) {
   const T=targets(), coarse=matchMedia('(pointer: coarse)').matches, hits=[];
@@ -662,18 +650,16 @@ function pickAt(mx, my) {
   }
   return hits.sort((a,b)=>a.d-b.d)[0] || null;
 }
+// Transitional read-only confirmation bar (T8 moves this to Vue). It reads the
+// one selection state; validity is already guaranteed by reconcile/confirm.
 function renderBuildConfirm() {
   const el=$('#buildConfirm');
-  if(pendingBuild) {
-    const t=targets(), target=pendingBuild.target;
-    const valid=target.kind==='vert'?t.verts.has(target.id):target.kind==='edge'?t.edges.has(target.id):t.hexes.has(target.id);
-    if(!valid) pendingBuild=null;
-  }
-  el.hidden=!pendingBuild;
-  if(pendingBuild) el.innerHTML=`<span>${pendingBuild.label}</span><button class="btn primary" onclick="confirmBoardAction()">确认</button><button class="text-btn" onclick="cancelBoardAction()">取消</button>`;
+  const pending=window.katanBoard?.pending || null;
+  el.hidden=!pending;
+  if(pending) el.innerHTML=`<span>${pending.label}</span><button class="btn primary" onclick="confirmBoardAction()">确认</button><button class="text-btn" onclick="cancelBoardAction()">取消</button>`;
 }
-window.confirmBoardAction=()=>{ if(pendingBuild && act(pendingBuild.action)){pendingBuild=null;renderBuildConfirm();} };
-window.cancelBoardAction=()=>{pendingBuild=null;renderBuildConfirm();drawBoard();};
+window.confirmBoardAction=()=>{ window.katanBoard?.confirm(); syncSelectionUi(); };
+window.cancelBoardAction=()=>{ window.katanBoard?.cancelPending(); syncSelectionUi(); };
 function distSeg(px, py, x1, y1, x2, y2) {
   const dx = x2 - x1, dy = y2 - y1;
   const t = Math.max(0, Math.min(1, ((px - x1) * dx + (py - y1) * dy) / (dx * dx + dy * dy)));
@@ -720,24 +706,19 @@ function endPointer(e){
   if(cv.hasPointerCapture(e.pointerId))cv.releasePointerCapture(e.pointerId);
 }
 cv.addEventListener('pointerup',endPointer);cv.addEventListener('pointercancel',endPointer);
-cv.addEventListener('contextmenu',e=>{e.preventDefault();pendingBuild=null;pickMode=null;render();});
+cv.addEventListener('contextmenu',e=>{e.preventDefault();window.katanBoard?.clear();syncSelectionUi();});
 cv.addEventListener('click',e=>{
   if(suppressBoardClick){suppressBoardClick=false;return;}
-  if(!S||!geom||e.button!==0)return;
+  if(!S||!geom||e.button!==0||!window.katanBoard)return;
   const [mx,my]=evPos(e),t=pickAt(mx,my);
-  if(!t){pendingBuild=null;renderBuildConfirm();return;}
-  if(t.blocked){pendingBuild=null;renderBuildConfirm();toast(actionReason('settlement')||'资源不足，暂时无法建造村庄');return;}
-  let action,label;
-  if(S.phase==='setup' && activePlayer()===S.viewer){
-    if(S.legal.kind==='settlement'&&t.kind==='vert'){action={type:'placeSettlement',vertex:t.id};label='在此安放村庄';}
-    if(S.legal.kind==='road'&&t.kind==='edge'){action={type:'placeRoad',edge:t.id};label='在此安放道路';}
-  }else if(S.needMoveRobber&&S.viewer===S.current&&t.kind==='hex'){action={type:'moveRobber',hex:t.id};label='把强盗移到这里';}
-  else if(S.viewer===S.current&&!S.eventPending){
-    if(t.kind==='edge'&&S.legal?.road?.includes(t.id)){action={type:'buildRoad',edge:t.id};label=S.roadBuildLeft?'免费修建道路':'修建道路 · 木1 砖1';}
-    else if(t.kind==='vert'&&S.legal?.city?.includes(t.id)){action={type:'buildCity',vertex:t.id};label='升级城市 · 麦2 矿3';}
-    else if(t.kind==='vert'&&S.legal?.settlement?.includes(t.id)){action={type:'buildSettlement',vertex:t.id};label='建村庄 · 木砖羊麦各1';}
+  if(!t){window.katanBoard.cancelPending();syncSelectionUi();return;}
+  if(t.blocked){
+    window.katanBoard.cancelPending();
+    syncSelectionUi();
+    const gap=window.katanBridge.availability('settlement');
+    toast(gap.enabled?'资源不足，暂时无法建造村庄':gap.reason);
+    return;
   }
-  if(!action)return;
-  if(matchMedia('(pointer: coarse)').matches){pendingBuild={action,label,target:t};renderBuildConfirm();drawBoard();}
-  else act(action);
+  window.katanBoard.choose({kind:t.kind,id:t.id},matchMedia('(pointer: coarse)').matches);
+  syncSelectionUi();
 });

@@ -16,6 +16,7 @@ import { bindDockHover } from './components/game/dockHover'
 import { installSettlementBridge } from './state/settlement'
 import { installDialogBridge, installLegacyBridge } from './bridge/legacy'
 import { submitGameAction } from './bridge/actions'
+import { installBoardBridge } from './bridge/board'
 import { releaseGameAction } from './state/actions'
 import { disposeActionBridge } from './bridge/legacy'
 import { startDisplayClock } from './state/clock'
@@ -44,6 +45,7 @@ const session = installLegacyBridge()
 // stable typed entry the classic window.act forward calls; new code never
 // calls window.act.
 installDialogBridge()
+const boardBridge = installBoardBridge()
 Object.assign(window, { submitGameAction })
 // Startup hook shared with the existing browser regressions: mounts a single
 // panel into its placeholder with the same disposer tracking as startup.
@@ -59,6 +61,7 @@ function disposePanels() {
 // this page instance: dispose clears them on app unmount or startup failure.
 function disposeSession() {
   session.dispose()
+  boardBridge.dispose()
   disposeActionBridge()
   releaseGameAction()
 }

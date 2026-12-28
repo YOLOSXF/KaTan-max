@@ -11,9 +11,7 @@ const {
 } = window.katanBridge;
 // Always read the latest canonical snapshot through the typed state module.
 function availabilityOf(action) { return window.katanBridge.availability(action); }
-// Transitional classic-script compatibility only: board.js (owned by T7) still
-// calls actionReason for blocked settlement hits; delegate to the one table.
-function actionReason(action) { const result = availabilityOf(action); return result.enabled ? '' : result.reason; }
+function boardMode() { return window.katanBoard?.mode ?? null; }
 const botCatalogReady = window.katanLobby.catalogReady;
 
 const ICON_PATHS = {
@@ -35,7 +33,7 @@ const BUILD_ART = {
   buyDev: { icon:'/assets/ui/build-dev-icon.webp', card:'/assets/ui/build-dev.webp', alt:'发展卡建造成本：羊毛 1、小麦 1、矿石 1' },
 };
 const buildIcon = mode => `<img class="build-icon" src="${BUILD_ART[mode]?.icon || ''}" alt="" width="22" height="22" draggable="false">`;
-let lastDiceStamp = null, pendingBuild = null;
+let lastDiceStamp = null;
 let buildPreviewTimer = 0, buildPreviewFor = null, buildPress = null, buildLongPress = null;
 const DICE_MIN_ROLL_MS = 700, DICE_REMOTE_ROLL_MS = 650, DICE_SETTLE_MS = 480,
   DICE_RESULT_HOLD_MS = 350, DICE_RETURN_MS = 320, DICE_WAIT_TIMEOUT_MS = 8000,
@@ -44,7 +42,7 @@ const PRODUCTION_HOLD_MS = 460, PRODUCTION_FLIGHT_MS = 720, PRODUCTION_MAX_CONCU
   PRODUCTION_STAGGER_MS = 120;
 let diceMotion = null, productionFx = null, productionRail = null, productionRailHideTimer = 0;
 const prefersReducedMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
-let pickMode = null, hoverTarget = null;
+let hoverTarget = null;
 function esc(value) {
   return String(value ?? '').replace(/[&<>'"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', "'": '&#39;', '"': '&quot;' }[c]));
 }
@@ -85,23 +83,21 @@ function beforeSnapshot(previous, next) {
   // A new state for the current session releases the pending action through the
   // typed gate; an accepted roll's optimistic dice motion is consumed once here.
   if (window.katanActions?.takeLocalRoll()) startDiceMotion({ local: true, rollMs: DICE_MIN_ROLL_MS });
+  // Selection validity is reconciled from the same next snapshot before it is
+  // published and before the board is drawn; the controller keeps no pending copy.
+  window.katanBoard?.reconcile(previous, next);
   const dialogs = window.katanDialogs;
   dialogs?.sync(previous, next);
-  if (previous && (previous.id !== next.id || previous.current !== next.current || next.eventPending)) {
-    pendingBuild = null;
-    // Dismissing an ordinary dialog on turn/event/game changes is reconciled
-    // by the controller above; the classic side only clears pending board picks.
-  }
   syncRobberMotion(previous, next);
 }
 function afterSnapshot(previous, next) {
   showGame();
   syncDiceMotion(previous, next);
   queueProductionMotion(previous, next);
-  if (next.roadBuildLeft && next.viewer === next.current) pickMode = 'road';
   render();
 }
 function resetGamePresentation() {
+  window.katanBoard?.clear();
   resetDicePresentation();
   cancelResourceMotion();
   window.katanDialogs?.reset();
@@ -122,6 +118,7 @@ function presentError(message) {
 }
 function disconnected() {
   window.katanDialogs.suspendForced();
+  window.katanBoard?.cancelPending();
   stopDiceMotion(true);
   cancelResourceMotion();
   window.katanActions?.release();
@@ -189,8 +186,6 @@ function render() {
   const spectating = !me();
   if ($('#game').classList.contains('spectating') !== spectating) needResizeFit = true;
   $('#game').classList.toggle('spectating', spectating);
-  if (S.phase !== 'play' || S.viewer !== S.current || (!S.rolled && !S.roadBuildLeft)) pickMode = null;
-  else if (pickMode && !S.legal?.[pickMode === 'road' ? 'road' : pickMode]?.length) pickMode = null;
   renderActionBar(); window.katanSettlement.sync(); drawBoard(); renderHint(); renderBuildConfirm();
 }
 
@@ -637,7 +632,8 @@ function renderActionBar() {
   const myTurn = !!m && S.viewer === S.current && !S.eventPending;
   const free = S.roadBuildLeft || 0;
   const reason = (action) => { const result = availabilityOf(action); return result.enabled ? '' : result.reason; };
-  const build = (mode,label,cost) => `<button class="btn abtn build-btn ${pickMode===mode?'active':''}" data-build="${mode}" ${unavailable(reason(mode))} onclick="togglePick('${mode}')" aria-pressed="${pickMode===mode}"><span class="action-name">${buildIcon(mode)}${label}</span><span class="cost">${cost}</span></button>`;
+  const activeMode = boardMode();
+  const build = (mode,label,cost) => `<button class="btn abtn build-btn ${activeMode===mode?'active':''}" data-build="${mode}" ${unavailable(reason(mode))} onclick="togglePick('${mode}')" aria-pressed="${activeMode===mode}"><span class="action-name">${buildIcon(mode)}${label}</span><span class="cost">${cost}</span></button>`;
   bar.innerHTML = `<span class="phase-step">${myTurn ? '轮到你了' : '等待对手'}<br>${S.rolled ? '交易与建设' : '掷骰与产出'}</span>
     <button class="btn primary abtn rollbtn" ${unavailable(reason('roll'))} onclick="act({type:'roll'})"><span class="action-name">${icon('dice')}${S.rolled ? '已掷骰' : '掷骰子'}</span><span class="cost">${S.rolled && S.dice ? S.dice.a + ' + ' + S.dice.b : '开始你的回合'}</span></button>
     ${build('road','道路',free ? '剩余 ' + free + ' 段免费' : '木 1 · 砖 1')}
@@ -647,9 +643,24 @@ function renderActionBar() {
     <button class="btn abtn" ${unavailable(reason('trade'))} onclick="openTrade()"><span class="action-name">${icon('trade')}交易</span><span class="cost">玩家 / 银行</span></button>
     <button class="btn abtn end-btn" ${unavailable(reason('endTurn'))} onclick="act({type:'endTurn'})"><span class="action-name">结束回合 ${icon('end')}</span><span class="cost">交给下一位</span></button>`;
 }
+// Selection changes only touch the board, the read-only confirmation bar, the
+// hint and build-button pressed state; no full page/sidebar/log render runs.
+function syncSelectionUi() {
+  if (!S) return;
+  drawBoard();
+  renderHint();
+  renderBuildConfirm();
+  const activeMode = boardMode();
+  for (const button of document.querySelectorAll('#actionbar .build-btn[data-build]')) {
+    const active = button.dataset.build === activeMode;
+    button.classList.toggle('active', active);
+    button.setAttribute('aria-pressed', String(active));
+  }
+}
 window.togglePick = (mode) => {
   if (window.explainUnavailable(mode)) return;
-  pendingBuild = null; pickMode = pickMode === mode ? null : mode; render();
+  window.katanBoard?.toggle(mode);
+  syncSelectionUi();
 };
 window.act = act; window.send = send;
 
@@ -780,7 +791,7 @@ function renderHint() {
   else if (S.robberPending) h.textContent = S.viewer === S.current ? '选择另一块地形，移动强盗' : '等待对手移动强盗';
   else if (S.stealPending) h.textContent = '等待选择抢牌目标';
   else if (S.roadBuildLeft) h.textContent = S.viewer === S.current ? `筑路工 · 还可免费修建 ${S.roadBuildLeft} 段道路` : '对手正在修建免费道路';
-  else if (pickMode) h.textContent = `${{road:'选择高亮路段',settlement:'选择高亮交点',city:'选择你的村庄'}[pickMode]} · 再按一次操作按钮可取消`;
+  else if (boardMode()) h.textContent = `${{road:'选择高亮路段',settlement:'选择高亮交点',city:'选择你的村庄'}[boardMode()]} · 再按一次操作按钮可取消`;
   else if (S.phase === 'over') h.textContent = '本局已结束';
   else if (S.viewer === S.current) h.textContent = S.rolled ? '选择下方操作，或直接点击棋盘高亮处' : '掷骰开始回合，也可以先打出发展卡';
   else h.textContent = `等待 ${S.players[S.current].name} 行动`;
@@ -795,10 +806,9 @@ function renderHint() {
 document.addEventListener('keydown', e => {
   if (e.key !== 'Escape' || e.defaultPrevented) return;
   if (window.katanDialogs?.vueKind || window.katanDialogs?.state?.settlementOpen) return;
-  if (pendingBuild === null && pickMode === null) return;
-  pendingBuild = null;
-  pickMode = null;
-  if (S) render();
+  if (window.katanBoard?.pending == null && window.katanBoard?.mode == null) return;
+  window.katanBoard?.clear();
+  syncSelectionUi();
 });
 
 /* ---------- 弹窗（仅薄转发） ---------- */
