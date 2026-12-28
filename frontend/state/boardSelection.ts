@@ -280,6 +280,15 @@ export function createBoardSelection(options: BoardSelectionOptions = {}): Board
     reconcile(previous, next) {
       state.snapshot = next
       const prev = previous ?? null
+      const newGame = !prev || !next || prev.id !== next.id
+      if (newGame) {
+        // New game (or first publication): drop selection state and any
+        // carried free-road phase marker before validating the new snapshot.
+        lastFreeRoads = 0
+        state.mode = null
+        state.pending = null
+      }
+      if (!next) return
       if (state.pending) {
         const p = state.pending
         const derived = boardAction(next, p.target, modeForSetting(p.setting))
@@ -316,10 +325,6 @@ export function createBoardSelection(options: BoardSelectionOptions = {}): Board
         if (validMode(next, 'road')) state.mode = 'road'
       }
       lastFreeRoads = freeRoads
-      if (!prev || !next || prev.id !== next.id) {
-        // A new game starts from a clean selection state.
-        if (!next) { state.mode = null; state.pending = null }
-      }
     },
   }
 }

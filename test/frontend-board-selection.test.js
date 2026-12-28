@@ -468,6 +468,24 @@ test('selection: cancelPending leaves the mode, clear clears both', t => {
   assert.equal(h.attempts.length, 0)
 })
 
+test('selection: a new game resets carried free-road state and re-enters only for its own free roads', t => {
+  const h = harness(t)
+  const gameA = base({ id: 'gA', rolled: false, roadBuildLeft: 2, legal: { road: ['e1', 'e2'], settlement: [], city: [] } })
+  h.reconcile(base({ id: 'gA' }))
+  h.reconcile(gameA)
+  assert.equal(h.selection.mode, 'road')
+  // Game B starts without free roads: the old game's counter cannot leak in.
+  h.reconcile(base({ id: 'gB', rolled: true, roadBuildLeft: 0 }))
+  assert.equal(h.selection.mode, null)
+  // Later in game B the free-road phase still auto-selects road.
+  h.reconcile(base({ id: 'gB', rolled: false, roadBuildLeft: 1, legal: { road: ['e1'], settlement: [], city: [] } }))
+  assert.equal(h.selection.mode, 'road')
+  // A direct first publication (prev=null) resets carried state too.
+  h.selection.clear()
+  h.selection.reconcile(null, base({ id: 'gC', rolled: false, roadBuildLeft: 1, legal: { road: ['e1'], settlement: [], city: [] } }))
+  assert.equal(h.selection.mode, 'road')
+})
+
 test('selection: the bridge adapter installs the single reactive instance over the canonical snapshot', async t => {
   const previousWindow = globalThis.window
   globalThis.window = {}
