@@ -1,4 +1,4 @@
-import { shallowRef } from 'vue'
+import { shallowRef, triggerRef, watch } from 'vue'
 import type { ActionTimer, GameSnapshot } from '../types/game'
 
 interface ClockPlatform {
@@ -63,6 +63,42 @@ export function startDisplayClock(platform: ClockPlatform = browserPlatform()): 
   stopClock = stop
   tick()
   return stop
+}
+
+/**
+ * Vue subscribers of the shared snapshot/room refs must follow plain classic
+ * assignments (window.S = ..., window.currentRoom = ... in browser fixtures).
+ * Those assignments bypass Vue's proxies; they only bump the revision, and
+ * this microtask re-notifies the same refs once so the subscribers re-run.
+ */
+let revisionRefs: { snapshot: { readonly value: unknown }; room: { readonly value: unknown } } | null = null
+/** The shared refs the classic-assignment notifier re-notifies (set by main.ts). */
+export function registerRevisionRefs(snapshotRef: unknown, roomRef: unknown) {
+  revisionRefs = { snapshot: snapshotRef as { readonly value: unknown }, room: roomRef as { readonly value: unknown } }
+}
+export function createRevisionNotifier(_refs?: unknown) {
+  return () => {
+    // Classic fixtures assign window.S / window.currentRoom in plain synchronous
+    // code. Bump the shared shallow refs right away; the same-tick notifications
+    // coalesce to one flush on a microtask so subscribers (settlement sync,
+    // components) re-run exactly like the classic render() loop after a change.
+    if (!revisionRefs) return
+    // Shallow refs: triggerRef synchronously re-runs every subscriber, the same
+    // way the classic render() loop followed a fixture assignment. A burst of
+    // assignments in one synchronous script therefore updates the Vue views on
+    // every assignment instead of only the final state.
+    triggerRef(revisionRefs.snapshot as never)
+    triggerRef(revisionRefs.room as never)
+  }
+}
+// The notifier re-notifies on a microtask; these plain watchers keep the
+// subscribers (settlement sync, components) in step even when the classic
+// fixture assigns window.S / window.currentRoom in a tight synchronous loop.
+export function startRevisionWatch(): () => void {
+  if (!revisionRefs) return () => {}
+  const stopA = watch(() => revisionRefs!.snapshot.value, () => {})
+  const stopB = watch(() => revisionRefs!.room.value, () => {})
+  return () => { stopA(); stopB() }
 }
 
 export function selectViewerTimer(state: GameSnapshot): ActionTimer | null {

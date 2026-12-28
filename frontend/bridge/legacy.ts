@@ -159,9 +159,14 @@ export function installLegacyBridge() {
 
   // Only the two historical assignment points forward writes. All other
   // compatibility properties read the same session or shallow Vue refs.
+  // The classic fixtures still assign window.S / window.currentRoom directly.
+  // Those plain assignments bypass Vue's reactivity, so bump a revision that a
+  // small page-level watcher observes and re-notifies the shared refs; the Vue
+  // subscribers then update like they did under the classic render() loop.
+  const revision = bumpRevision
   Object.defineProperties(window, {
-    S: { get: () => snapshot.value, set: setSnapshot },
-    currentRoom: { get: () => room.value ?? null, set: setRoom },
+    S: { get: () => snapshot.value, set: next => { setSnapshot(next); revision() } },
+    currentRoom: { get: () => room.value ?? null, set: next => { setRoom(next); revision() } },
     roomCode: { get: () => room.value?.code ?? '' },
     watchRoom: { get: () => room.value?.viewerKind === 'spectator' || room.value?.mode === 'ai-only' },
     botProgress: { get: () => botProgress.value },
@@ -202,6 +207,9 @@ export function installLegacyBridge() {
 }
 
 let actionGateDisposer: (() => void) | undefined
+let bumpRevision: () => void = () => {}
+/** Register the classic-assignment notifier (started by main.ts). */
+export function setRevisionNotifier(notify: () => void) { bumpRevision = notify }
 /** Dispose the installed gate when the page tears down (startup failure / app unmount). */
 export function disposeActionBridge() {
   actionGateDisposer?.()

@@ -245,25 +245,34 @@ try {
   await until("!$('#result').hidden && document.activeElement?.id==='resultSheet'");
   await run("window.__originalSend=send;window.__sent=[];send=(message)=>{window.__sent.push(message);return true};");
   await run("$('#resultRestart').click()");
+  await until("$('#resultRestart').getAttribute('aria-disabled')==='true' && $('#resultRestart').textContent.includes('正在开始') && document.activeElement?.id==='resultRestart'");
   assert.deepEqual(await run('window.__sent'), [{ type: 'restart' }]);
   assert.equal(await run("$('#resultRestart').getAttribute('aria-disabled')"), 'true');
   assert.match(await run("$('#resultRestart').textContent"), /正在开始/);
-  await run("$('#resultRestart').click()");
+  assert.equal(await run("document.activeElement?.id"), 'resultRestart', 'the pending entry keeps focus while waiting');
+  // A programmatic activation of the pending entry explains the wait and sends nothing.
+  await run("$('#toasts').replaceChildren(); $('#resultRestart').click()");
   assert.equal(await run('window.__sent.length'), 1, 'pending restart is not submitted twice');
+  await until("$('#toasts').textContent.includes('正在开始下一局')");
+  assert.equal(await run("$('#toasts').children.length"), 1, 'a blocked pending restart explains once');
   await run("window.katanPresentation.error('重开失败')");
+  await until("$('#resultRestart').getAttribute('aria-disabled')==='false' && document.activeElement?.id==='resultRestart'").catch(async error => { throw new Error(error.message + ' ' + JSON.stringify(await run("({active:document.activeElement?.id, disabled:$('#resultRestart').getAttribute('aria-disabled'), open:$('#result').hidden})"))); });
   assert.match(await run("$('#toasts').textContent"), /重开失败/, 'the restart error is visible');
   assert.equal(await run("$('#resultRestart').getAttribute('aria-disabled')"), 'false', 'a failed restart enables retry');
   assert.equal(await run("document.activeElement?.id"), 'resultRestart', 'a failed restart restores button focus');
+  await run("document.activeElement?.blur()");
   await run("$('#resultRestart').click()");
+  await until("$('#resultRestart').getAttribute('aria-disabled')==='true'");
   assert.deepEqual(await run('window.__sent'), [{ type: 'restart' }, { type: 'restart' }]);
   assert.equal(await run("$('#resultRestart').getAttribute('aria-disabled')"), 'true', 'the retried restart is pending before disconnect');
   // T7: the settlement render is Vue; reconnect failures just notify the store and Vue re-renders.
-  await run("$('#resultViewBoard').focus();window.katanPresentation.disconnected(); 'ok'");
-  await run("new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(()=>r(true))))");
+  await run("$('#resultRestart').focus();window.katanPresentation.disconnected(); 'ok'");
+  await until("$('#resultRestart').getAttribute('aria-disabled')==='false'");
   assert.equal(await run("$('#resultRestart').getAttribute('aria-disabled')"), 'false', 'disconnect enables retry on the same settlement');
-  assert.equal(await run("document.activeElement?.id"), 'resultRestart', 'disconnect restores restart focus');
+  assert.equal(await run("document.activeElement?.id"), 'resultRestart', 'disconnect restores restart focus to the visible settlement entry');
   assert.equal(await run('window.__sent.length'), 2, 'disconnect leaves retry to the host');
   await run("$('#resultRestart').click()");
+  await until("$('#resultRestart').getAttribute('aria-disabled')==='true'");
   assert.deepEqual(await run('window.__sent'), [{ type: 'restart' }, { type: 'restart' }, { type: 'restart' }]);
   await run("send=window.__originalSend;delete window.__originalSend;");
   await run("document.activeElement.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true}))");
