@@ -5,13 +5,13 @@
 // ordinary dialog lifecycle and focus, trade composer drafts and exact act payloads, offer
 // overlay close/reopen policy, development-card explanations, discard/steal close policies
 // and the snapshot-anchored display countdown. Assertions intentionally describe observable
-// behaviour (DOM, focus, window.act payloads and what reaches the server), not which module
+// behaviour (DOM, focus, typed action payloads and what reaches the server), not which module
 // happens to render the markup.
 //
 // The room uses CATAN_BOT_ROLL_PAUSE_MS=0 for low-difficulty rule bots only to keep the
 // setup phase short. Trade, development-card, discard and steal moments that need specific
 // hands are installed as same-game snapshots through ws.onmessage (the same technique as
-// ui-smoke.mjs), while act() stays the real window.act gate and the registered commands
+// ui-smoke.mjs), while the typed action gate and the registered commands
 // are forwarded to the real server. Commands that the real (not faked) game state rejects
 // are asserted as rejected; no server rule is re-implemented here.
 import { spawn } from 'node:child_process';
@@ -173,7 +173,7 @@ try {
   // session's send (window.katanBridge.send is the recording wrapper installed by
   // installBridge); every accepted action appears there as {type:'action',action}.
   // For direct calls to the typed entry (window.submitGameAction) or the classic
-  // compatibility forward (window.act), the returned boolean is the gate's result.
+  // typed action entry, the returned boolean is the gate's result.
   // Record the real session frames at the WebSocket itself: the typed action gate is
   // installed with session.send (which calls this socket's send), so patching ws.send is
   // the only observation point that sees every action actually handed to the connection.
@@ -291,10 +291,10 @@ try {
     // The Vue host owns Escape without letting the board's handler clear its selection.
     // A legal selection mode for this snapshot is the active setup branch's
     // (or a road mode when the live projection offers one); Escape must leave it.
-    const pickMode = await run("(()=>{const m=S.phase==='setup'?S.legal.kind:(S.legal.road&&S.legal.road.length?'road':null);window.katanBoard.clear();window.katanBoard.toggle(m);return window.katanBoard.mode})()");
+    const selectionMode = await run("(()=>{const m=S.phase==='setup'?S.legal.kind:(S.legal.road&&S.legal.road.length?'road':null);window.katanBoard.clear();window.katanBoard.toggle(m);return window.katanBoard.mode})()");
     await press('Escape', 27);
     await until("$('#modal').hidden && window.katanDialogs.vueKind===null");
-    assert.deepEqual(await run('({hidden:$("#modal").hidden,kind:window.katanDialogs.vueKind,mode:window.katanBoard.mode,pending:window.katanBoard.pending})'), { hidden: true, kind: null, mode: pickMode, pending: null }, 'Escape closes only the composer and preserves board picking');
+    assert.deepEqual(await run('({hidden:$("#modal").hidden,kind:window.katanDialogs.vueKind,mode:window.katanBoard.mode,pending:window.katanBoard.pending})'), { hidden: true, kind: null, mode: selectionMode, pending: null }, 'Escape closes only the composer and preserves board picking');
     assert.equal(await run('document.activeElement===document.querySelector(\'#actionbar .trade-btn\')'), true, 'Escape returns focus to the live opener');
     await run('window.katanBoard.clear()');
     assert.deepEqual(await actCalls(), [], 'no action is sent on escape');
@@ -418,8 +418,8 @@ try {
     assert.deepEqual(await actAttempts(), [[{ type: 'bankTrade', give: 'wood', want: 'brick' }, true]], 'bank payload is exactly give/want resource names');
     assert.equal(await run('$("#modal").hidden'), true, 'the composer closes when the bank trade is submitted');
     assert.equal((await commands()).length, 1, 'one bankTrade command was handed to the session');
-    // A second act() while the first send is unconfirmed is refused before reaching the bridge.
-    assert.equal(await run("window.act({type:'bankTrade',give:'wood',want:'brick'})"), false, 'the legacy gate refuses a repeated act while the first send is unconfirmed');
+    // A second typed submit while the first send is unconfirmed is refused before reaching the bridge.
+    assert.equal(await run("window.submitGameAction({type:'bankTrade',give:'wood',want:'brick'})"), false, 'the typed gate refuses a repeated action while the first send is unconfirmed');
     assert.deepEqual(await actAttempts(), [[{ type: 'bankTrade', give: 'wood', want: 'brick' }, true]], 'the repeated attempt is refused and not forwarded to the session');
     assert.equal(await run('window.__commands.filter(c=>c.command===true).length'), 1, 'still only one command was handed to the session');
     assert.equal(await run("window.submitGameAction({type:'endTurn'})"), false, 'the held trade is still pending: a new action is refused');
@@ -509,7 +509,7 @@ try {
     await clickEl('#want_ore + button');
     await clickEl('#offerConfirm');
     assert.equal(await run("$('#modal').hidden"), true, 'a valid submission closes even when the gate refuses the pending send');
-    await run(`window.act(${JSON.stringify(expectedOffer)})`);
+    await run(`window.submitGameAction(${JSON.stringify(expectedOffer)})`);
     assert.deepEqual(await actAttempts(), [[expectedOffer, true]], 'repeated composer and direct act both hit the same pending gate without a second send');
     assert.deepEqual(await actCalls(), [expectedOffer], 'only the first click was forwarded to the bridge');
     const offerCommands = await commands();
@@ -1113,7 +1113,7 @@ try {
     await clickEl('#modalCard .stealbtn');
     assert.deepEqual(await actCalls(), [{ type: 'steal', from: 1 }], 'steal payload names the target seat');
     assert.equal(await run('$("#modal").hidden'), true, 'choosing a target closes the dialog');
-    assert.equal(await run("act({type:'steal',from:1})"), false, 'a repeated steal while unconfirmed is refused by the gate');
+    assert.equal(await run("window.submitGameAction({type:'steal',from:1})"), false, 'a repeated steal while unconfirmed is refused by the gate');
     assert.equal(await run('window.__commands.filter(c=>c.command===true).length'), 1, 'exactly one steal command was sent');
     await run("window.__held.shift();ws.onmessage({data:JSON.stringify({type:'error',msg:'目标已变化'})})");
     await patchState("n=>{n.serverNow+=1000;}");
@@ -1355,11 +1355,11 @@ try {
     assert.equal(await run(`document.activeElement===${vueFocus}.at(-1)`), true, 'Shift+Tab from the first control goes to the last');
     assert.equal(await run("document.activeElement.closest('#modalCard')!==null && document.querySelector('#modal').contains(document.activeElement)"), true, 'focus stays inside the Vue card');
     // Escape closes the dialog without touching board selection; focus returns to the opener.
-    const pickMode2 = await run("(()=>{const m=S.phase==='setup'?S.legal.kind:(S.legal.road&&S.legal.road.length?'road':null);window.katanBoard.clear();window.katanBoard.toggle(m);window.__domLog.length=0;return window.katanBoard.mode})()");
+    const selectionMode2 = await run("(()=>{const m=S.phase==='setup'?S.legal.kind:(S.legal.road&&S.legal.road.length?'road':null);window.katanBoard.clear();window.katanBoard.toggle(m);window.__domLog.length=0;return window.katanBoard.mode})()");
     await press('Escape', 27);
     await until("!window.katanDialogs.vueOwnsTop() && $('#modal').hidden");
     assert.deepEqual(await dialogView(), dialogHidden, 'Escape hides the Vue card and the Vue backdrop together');
-    assert.deepEqual(await run('({mode:window.katanBoard.mode,pending:window.katanBoard.pending})'), { mode: pickMode2, pending: null }, 'closing the dialog with Escape does NOT clear board picking (no classic Escape branch ran)');
+    assert.deepEqual(await run('({mode:window.katanBoard.mode,pending:window.katanBoard.pending})'), { mode: selectionMode2, pending: null }, 'closing the dialog with Escape does NOT clear board picking (no classic Escape branch ran)');
     assert.equal((await activeInfo()).id, 'statsBtn', 'Escape returns focus to the original opener that is still connected and visible');
     // Every mutation under the dialog subtree was made by Vue's own patching: no classic
     // writer (innerHTML/textContent/innerText assignment, attribute or node rewrite) ran.
@@ -1669,26 +1669,23 @@ try {
     // --- the typed action bridge forwards to the real single gate exactly once
     await spy();
     // The typed entry hands the exact action to the single gate exactly once and the
-    // recorded frame is {type:'action', action}; window.act is only the classic forward.
+    // recorded frame is {type:'action', action}; there is no legacy global forward.
     const viaBridge = await run("(()=>{const r=window.submitGameAction({type:'roll'}); return {r,frames:window.__commands.filter(c=>c.command===true&&c.action).map(c=>c.action),state:window.katanDialogs.state.open.slice()}})()");
     assert.equal(viaBridge.r, true, 'the typed gate accepted the action into the connection');
     assert.equal(viaBridge.frames.length, 1, 'submitGameAction forwards to the single gate exactly once');
     assert.deepEqual(viaBridge.frames[0], { type: 'roll' }, 'the exact action object reaches the gate');
-    // A legacy window.act call hits the same single gate: while the accepted roll is
+    // A second typed submit hits the same single gate: while the accepted roll is
     // still pending, it is refused and never reaches the connection a second time.
-    assert.equal(await run("window.act({type:'endTurn'})"), false, 'the classic forward hits the same pending gate and is refused');
-    assert.equal(await run('window.__commands.filter(c=>c.command===true&&c.action).length'), 1, 'the refused forward hands nothing to the session');
+    assert.equal(await run("window.submitGameAction({type:'endTurn'})"), false, 'a repeated typed submit hits the same pending gate and is refused');
+    assert.equal(await run('window.__commands.filter(c=>c.command===true&&c.action).length'), 1, 'the refused submit hands nothing to the session');
     // The real server answers the (illegal for this turn) roll with an error and/or a
     // snapshot; either current-session reply releases the pending gate.
     await pause(200);
-    // The typed entry never calls the legacy window.act forward.
-    assert.equal(await run("(()=>{const saved=window.act;let n=0;window.act=()=>{n++;throw new Error('new code must not call window.act');};try{try{window.submitGameAction({type:'buildSettlement',vertex:'v-none'});}catch(e){}return n;}finally{window.act=saved;}})()"), 0, 'the typed entry never calls window.act');
-    // A refusing connection yields false from the typed entry and the classic forward alike:
-    // make the real session send fail through the socket's own send (the session returns false
-    // only when the socket is not open/ready), with the gate idle after the earlier reply.
+    // A refusing connection yields false from the typed entry: make the real
+    // session send fail through the socket's own send (the session returns false
+    // only when the socket is not open/ready), with the gate idle after the reply.
     await run("window.__savedState=ws.readyState; Object.defineProperty(ws,'readyState',{value:3,configurable:true});");
     assert.equal(await run("window.submitGameAction({type:'endTurn'})"), false, 'an unreachable connection still yields false from the typed entry');
-    assert.equal(await run("window.act({type:'endTurn'})"), false, 'and from the classic forward');
     await run("Object.defineProperty(ws,'readyState',{value:window.__savedState,configurable:true});");
     await run("window.katanPresentation.disconnected(); window.katanDialogs.reset(); 'ok'");
     // Hidden-but-connected openers must use the visible-entry fallback too.
@@ -1809,7 +1806,7 @@ try {
     await patchState("n=>{n.rolled=true;n.current=n.viewer;n.eventPending=false;n.discardCount=0;n.robberPending=false;n.stealPending=false;n.roadBuildLeft=0;n.offer=null;n.timers=[];}");
     await until("$('#actionbar .trade-btn').getAttribute('aria-disabled')==='false'");
     await clickEl('#actionbar .trade-btn');
-    await until("window.katanDialogs.vueKind==='trade' && !$('#modal').hidden && $('#modalCard').getClientRects().length>0").catch(async error => { throw new Error(error.message + ' ' + JSON.stringify(await run("({kind:window.katanDialogs.vueKind,bar:$('#actionbar').innerText.replace(/\\s+/g,' ').slice(0,160),reason:(window.explainUnavailable&&window.explainUnavailable('trade')),toasts:[...$('#toasts').children].map(t=>t.textContent),viewer:S.viewer,current:S.current,phase:S.phase})"))); });
+    await until("window.katanDialogs.vueKind==='trade' && !$('#modal').hidden && $('#modalCard').getClientRects().length>0").catch(async error => { throw new Error(error.message + ' ' + JSON.stringify(await run("({kind:window.katanDialogs.vueKind,bar:$('#actionbar').innerText.replace(/\\s+/g,' ').slice(0,160),toasts:[...$('#toasts').children].map(t=>t.textContent),viewer:S.viewer,current:S.current,phase:S.phase})"))); });
     await press('Escape', 27);
     await until("$('#modal').hidden && window.katanDialogs.vueKind===null");
     assert.equal(await run("document.querySelectorAll('#modalCard').length===1"), true, 'one dialog node after the startup probe');
@@ -2106,11 +2103,9 @@ try {
     const roadCard = await previewView();
     assert.ok(roadCard.left >= 0 && roadCard.right <= roadCard.vw && roadCard.top >= 0 && roadCard.bottom <= roadCard.barBottom + 1, 'the phone cost card stays on screen above the dock');
     // The real touch release fires the synthetic click; within 700ms it is swallowed.
-    const preRelease = await run(`(()=>{const b=document.querySelector('#actionbar .build-btn[data-build="road"]');return {mode:window.katanBoard.mode, sup:window.isBuildLongPressClick(b)}})()`);
     await touch('touchEnd', []);
     await pause(80);
-    const postRelease = await run(`(()=>{const b=document.querySelector('#actionbar .build-btn[data-build="road"]');return {mode:window.katanBoard.mode, sup:window.isBuildLongPressClick(b), vis:$('#buildCardPreview').classList.contains('is-visible')}})()`);
-    if (postRelease.mode) console.log('T8 longpress diag', JSON.stringify({ preRelease, postRelease }));
+    const postRelease = await run("({mode:window.katanBoard.mode, vis:$('#buildCardPreview').classList.contains('is-visible')})");
     assert.equal(postRelease.mode, null, 'the synthetic click right after a long press is suppressed');
     assert.equal(postRelease.vis, false, 'the preview hides on release');
     // After the 700ms window the same button works again (a short tap enters road mode).
@@ -2157,7 +2152,6 @@ try {
     // A real touch long press; the card then hides on a scroll and the release's
     // synthetic click is still suppressed for 700ms (the shown long press keeps
     // its release window).
-    await run("window.__l=[];for(const t of ['pointerdown','pointerup','pointercancel','click'])document.addEventListener(t,e=>window.__l.push(t+':'+(e.pointerType||'')+':'+(e.pointerId||'')),true); 'ok'");
     await touch('touchStart', [{ x: roadTap3[0], y: roadTap3[1], id: 1 }]);
     await until("$('#buildCardPreview').classList.contains('is-visible')");
     await run("window.dispatchEvent(new Event('scroll')); 'ok'");
@@ -2165,9 +2159,7 @@ try {
     assert.equal(await run("!$('#buildCardPreview').classList.contains('is-visible')"), true, 'a scroll hides the shown preview');
     await touch('touchEnd', []);
     await pause(60);
-    const scrollDiag = await run("({mode:window.katanBoard.mode, log:window.__l.slice(-6), vis:$('#buildCardPreview').classList.contains('is-visible')})");
-    assert.equal(scrollDiag.mode, null, 'a scrolled long press does not activate the build button on release');
-    assert.equal(await run(`(()=>{const b=document.querySelector('#actionbar .build-btn[data-build="road"]');return window.isBuildLongPressClick(b)})()`), false, 'the shown long press suppression window was consumed by the release click');
+    assert.equal(await run("window.katanBoard.mode"), null, 'a scrolled long press does not activate the build button on release');
     await pause(760);
     // 7. Resize cancels the pending preview and hides a visible card.
     await touch('touchStart', [{ x: roadTap[0], y: roadTap[1], id: 1 }]);
@@ -2175,9 +2167,11 @@ try {
     await viewport(390, 800, true);
     await pause(460);
     assert.equal(await run("$('#buildCardPreview').classList.contains('is-visible')"), false, 'a resize cancels the pending long-press preview');
-    await touch('touchEnd', []);
+    // Cancel the gesture (no synthetic click after the footer reflows at the new height).
+    await touch('touchCancel', []);
     await run("document.querySelector('#actionbar .build-btn[data-build=\"road\"]').dispatchEvent(new PointerEvent('pointercancel',{bubbles:true,pointerType:'touch'})); 'ok'");
     await viewport(390, 844, true);
+    await pause(200);
     const roadTap2 = await run("(()=>{const r=document.querySelector('#actionbar .build-btn[data-build=\"road\"]').getBoundingClientRect();return [r.x+r.width/2,r.y+r.height/2]})()");
     await touch('touchStart', [{ x: roadTap2[0], y: roadTap2[1], id: 1 }]);
     await until("$('#buildCardPreview').classList.contains('is-visible')");

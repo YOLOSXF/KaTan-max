@@ -118,16 +118,6 @@ function localRollMotion(armed) {
   if (armed !== true) return;
   if (availabilityOf('roll').enabled && !prefersReducedMotion()) startDiceMotion({ local: true, rollMs: DICE_MIN_ROLL_MS });
 }
-// The legacy entry only forwards to the typed action gate; there is no second
-// pending flag here. A refused or failed action returns false unchanged.
-function act(a) {
-  if (typeof window.submitGameAction !== 'function') return false;
-  return window.submitGameAction(a) === true;
-}
-// explainUnavailable/togglePick/confirmBoardAction/cancelBoardAction are
-// transitional compatibility forwards installed by main.ts (they share the
-// single availability table and the one board selection instance the Vue
-// components read); this classic script no longer owns them.
 // Classic game-layer hooks consumed by the typed gate's session adapter: it
 // notifies an accepted roll, and beforeSnapshot consumes the armed motion once.
 window.katanActions = {
@@ -590,7 +580,7 @@ function launchNextProductionTokens(fx) {
 
 /* T8: the footer action bar is Vue-owned (ActionBar.vue) and reads the shared
    snapshot, the single availability table and the board selection instance. */
-window.act = act; window.send = send;
+window.send = send;
 
 /* T8: the build cost-card preview (delays, long-press, cancellation and the
    same-button 700ms click suppression) and the board hint text are Vue-owned
@@ -624,13 +614,14 @@ function focusOperationEntry() {
   }
   return null;
 }
-// Compatibility openers for classic inline handlers and the existing browser
-// regression fixtures; each one only forwards to the typed controller.
+// Compatibility openers retained for browser fixtures; each one only forwards
+// to the typed dialog controller.
 window.openCards = () => { if (S?.cards && me()) window.katanDialogs.open('cards'); };
 window.openYear = () => window.katanDialogs.open('year');
 window.openMono = () => window.katanDialogs.open('mono');
 window.openTrade = () => {
-  if (window.explainUnavailable('trade')) return;
+  const trade = window.katanBridge.availability('trade');
+  if (!trade.enabled) return toast(trade.reason);
   window.katanDialogs.open('trade');
 };
 window.closeModal = reason => window.katanDialogs.close(reason || 'button');

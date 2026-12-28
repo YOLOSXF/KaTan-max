@@ -24,10 +24,7 @@ import { disposeActionBridge } from './bridge/legacy'
 import { createRevisionNotifier, registerRevisionRefs, startDisplayClock, startRevisionWatch } from './state/clock'
 import { game, startupError } from './state/lobby'
 import { room, snapshot } from './state/game'
-import { boardSelection, selectionSnapshot } from './state/boardSelection'
-import { availability } from './state/actionAvailability'
-import { createActionBarController } from './state/gameView'
-import { hideBuildPreview, isBuildLongPressClick } from './components/game/buildPreview'
+import { hideBuildPreview } from './components/game/buildPreview'
 import gameUrl from './legacy/game.js?url'
 import boardUrl from './legacy/board.js?url'
 import './style.css'
@@ -49,10 +46,9 @@ registerRevisionRefs(snapshot, room)
 const session = installLegacyBridge()
 // The dialog bridge only proxies classic openers and snapshot hooks to the
 // typed controller; it reads no DOM. It must exist before the classic scripts
-// load because their thin forwards call window.katanDialogs at click time. The
-// typed action bridge is exposed the same way: window.submitGameAction is the
-// stable typed entry the classic window.act forward calls; new code never
-// calls window.act.
+// load because their thin forwards call window.katanDialogs at click time.
+// window.submitGameAction remains the typed browser-fixture/bridge entry; the
+// shipped action bar submits through the imported module directly.
 installDialogBridge()
 const boardBridge = installBoardBridge()
 Object.assign(window, { submitGameAction })
@@ -135,7 +131,6 @@ async function start() {
   mountPanel(ActionBar, 'actionbar')
   mountPanel(BuildConfirmHost, 'buildConfirm')
   mountPanel(GameHint, 'hint')
-  installClassicForwards()
   game.value = window.katanGame
   await nextTick()
   // The shared clock ticks the Vue timers through displayTime; no classic
@@ -143,40 +138,6 @@ async function start() {
   panelDisposers.push(startDisplayClock())
   panelDisposers.push(startRevisionWatch())
   session.start()
-}
-
-// Transitional compatibility forwards for the browser fixtures and classic
-// callers (removed in T9): each one only forwards to the typed modules the Vue
-// components already use. The action bar itself uses Vue events; no classic
-// inline attribute remains.
-function installClassicForwards() {
-  const compatibility = createActionBarController({
-    submit: action => submitGameAction(action),
-    toggle: mode => boardSelection.toggle(mode),
-    openTrade: () => { window.katanDialogs?.open('trade') },
-  })
-  const latest = (action: 'roll' | 'road' | 'settlement' | 'city' | 'buyDev' | 'trade' | 'endTurn') =>
-    availability(selectionSnapshot.value, action)
-  Object.assign(window, {
-    // togglePick / explainUnavailable: the same availability table and selection
-    // instance as the Vue BuildButtons; a blocked toggle explains once.
-    togglePick: (mode: 'road' | 'settlement' | 'city') => {
-      const reason = compatibility.togglePick(mode, latest)
-      if (reason) window.katanPresentation.toast(reason)
-    },
-    explainUnavailable: (action: 'roll' | 'road' | 'settlement' | 'city' | 'buyDev' | 'trade' | 'endTurn') => {
-      const result = latest(action)
-      if (result.enabled) return ''
-      window.katanPresentation.toast(result.reason)
-      return result.reason
-    },
-    // Touch confirmation forwards (the Vue BuildConfirm calls the same methods).
-    confirmBoardAction: () => boardSelection.confirm(),
-    cancelBoardAction: () => boardSelection.cancelPending(),
-    // The 700ms same-button synthetic-click window after a long press is owned
-    // by the ActionBar preview controller; this is its classic read entry.
-    isBuildLongPressClick,
-  })
 }
 
 start().catch(error => {

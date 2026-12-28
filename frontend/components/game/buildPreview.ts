@@ -189,8 +189,7 @@ let pageController: ReturnType<typeof createBuildPreviewController> | null = nul
 
 /**
  * The one page-level controller (created by ActionBar once the build buttons
- * exist). It owns the 700ms synthetic-click suppression; the classic
- * window.isBuildLongPressClick forward answers from it.
+ * exist). It owns the 700ms synthetic-click suppression for the Vue footer.
  */
 export function installBuildPreviewController(): ReturnType<typeof createBuildPreviewController> {
   if (pageController) return pageController
@@ -204,13 +203,4 @@ export function disposeBuildPreviewController(next?: ReturnType<typeof createBui
     pageController.cancel()
     pageController = null
   }
-}
-
-/** Classic compatibility forward: should this click on this build button be swallowed? */
-export function isBuildLongPressClick(el: Element | null | undefined): boolean {
-  if (!pageController || !el) return false
-  const button = el.closest?.('.build-btn') as HTMLElement | null | undefined
-  const key = button?.dataset.build
-  if (!key) return false
-  return pageController.shouldSuppressClick(key)
 }

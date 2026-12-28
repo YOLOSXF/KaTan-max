@@ -14,7 +14,7 @@ import { copyCurrentInviteLink } from '../share'
 import {
   disconnected as actionsDisconnected, installActionGate, messageActions, releaseGameAction, resetActions, takeLocalRoll,
 } from '../state/actions'
-import type { GameAction, GameSnapshot } from '../types/game'
+import type { GameSnapshot } from '../types/game'
 import type { ClientMessage, PublicRoom, ServerMessage } from '../types/protocol'
 import type { DialogCloseReason, DialogKind, DialogState } from '../state/dialogs'
 
@@ -65,8 +65,6 @@ export interface DialogWindowBridge {
 declare global {
   interface Window {
     katanPresentation: Presentation
-    /** Legacy compatibility forward installed by the classic game script; only forwards to the typed gate. */
-    act(action: GameAction): boolean
     /** Classic game-layer hooks for the typed action gate (classic script owns local-roll legality). */
     katanActions: {
       release(): void
@@ -197,9 +195,9 @@ export function installLegacyBridge() {
   // One typed action gate for this session, installed here so it exists before
   // the classic scripts load and before resume. The real session.send delivers
   // the command; the classic game layer decides local-roll legality (the gate
-  // only notifies an accepted roll). New code never calls window.act; the
-  // legacy window.act forward installed by the classic script calls the typed
-  // gate. Disposing (startup failure / app unmount) clears the pending state.
+  // only notifies an accepted roll). New code never calls a legacy global; the
+  // typed gate owns submission. Disposing (startup failure / app unmount)
+  // clears the pending state.
   actionGateDisposer = installActionGate(command => session.send(command) === true, () => {
     window.katanActions?.localRoll(true)
   })

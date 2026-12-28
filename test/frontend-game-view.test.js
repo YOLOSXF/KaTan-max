@@ -168,12 +168,13 @@ test('action bar activation: blocked actions explain once with the availability 
   assert.deepEqual(toggles, [])
   assert.equal(trades, 0)
 
-  // Classic compatibility forward (togglePick): the same gate, blocked build rejected.
+  // The same activation path handles build-mode toggles: blocked builds never
+  // enter placement, and an allowed build selects its mode once.
   const free = base({ players: [player({ res: enough(0) }), player()] })
-  assert.match(controller.togglePick('city', key => availability(free, key)), /还缺 小麦 2 张、矿石 3 张/)
-  assert.deepEqual(toggles, [], 'blocked toggle never enters placement')
+  assert.match(controller.activate('city', key => availability(free, key)), /还缺 小麦 2 张、矿石 3 张/)
+  assert.deepEqual(toggles, [], 'blocked activation never enters placement')
   const ok = base()
-  assert.equal(controller.togglePick('road', key => availability(ok, key)), '')
+  assert.equal(controller.activate('road', key => availability(ok, key)), '')
   assert.deepEqual(toggles, ['road'])
 })
 
